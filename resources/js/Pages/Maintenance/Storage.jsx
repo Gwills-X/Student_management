@@ -1,8 +1,5 @@
 import MaintenanceLayout from "@/Components/MaintenanceLayout";
-import MaintenanceNav, {
-    ReauthBanner,
-    StatusPill,
-} from "@/Components/MaintenanceNav";
+import { ReauthBanner, StatusPill } from "@/Components/MaintenanceNav";
 import ConfirmationModal from "@/Components/ConfirmationModal";
 import { Head, router } from "@inertiajs/react";
 import { useState } from "react";
@@ -45,7 +42,6 @@ export default function MaintenanceStorage({
             description="Directory writability checks and the public storage link. No permissions are changed automatically."
         >
             <Head title="Storage — Maintenance" />
-            <MaintenanceNav />
             <ReauthBanner valid={reauth_valid} lifetime={900} />
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-6">

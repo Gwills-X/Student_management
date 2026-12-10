@@ -1,8 +1,5 @@
 import MaintenanceLayout from "@/Components/MaintenanceLayout";
-import MaintenanceNav, {
-    ReauthBanner,
-    StatusPill,
-} from "@/Components/MaintenanceNav";
+import { ReauthBanner, StatusPill } from "@/Components/MaintenanceNav";
 import { Head } from "@inertiajs/react";
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 
@@ -36,7 +33,6 @@ export default function MaintenanceDiagnostics(d) {
             description="Read-only checks. Nothing on this page modifies data or files."
         >
             <Head title="Diagnostics — Maintenance" />
-            <MaintenanceNav />
             <ReauthBanner valid={d.reauth_valid} lifetime={900} />
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -106,18 +102,22 @@ export default function MaintenanceDiagnostics(d) {
                         ok={d.db_connected}
                         detail={
                             d.db_connected
-                                ? "A test query succeeded."
-                                : "Could not connect — check credentials with your host."
+                                ? "The database connection opened successfully."
+                                : d.database_error ||
+                                  "Could not connect — check database availability with your host."
                         }
                     />
                     <Check
                         label="Migrations table exists"
-                        ok={d.migrations_table}
-                        warn={!d.migrations_table}
+                        ok={d.migrations_table === true}
+                        warn={d.migrations_table !== false}
                         detail={
-                            d.migrations_table
+                            d.migrations_table === true
                                 ? "Migration tracking is active."
-                                : "The migrations table does not exist yet — run migrations first."
+                                : d.migrations_table === false
+                                  ? "The migrations table does not exist."
+                                  : d.database_error ||
+                                    "Migration tracking status could not be determined."
                         }
                     />
                 </div>

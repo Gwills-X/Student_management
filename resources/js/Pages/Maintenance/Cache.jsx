@@ -1,5 +1,5 @@
 import MaintenanceLayout from "@/Components/MaintenanceLayout";
-import MaintenanceNav, { ReauthBanner } from "@/Components/MaintenanceNav";
+import { ReauthBanner } from "@/Components/MaintenanceNav";
 import ConfirmationModal from "@/Components/ConfirmationModal";
 import { Head, router } from "@inertiajs/react";
 import { useState } from "react";
@@ -71,7 +71,6 @@ export default function MaintenanceCache({
             description="Clear or rebuild Laravel caches. Each action runs individually and is confirmed before execution."
         >
             <Head title="Cache — Maintenance" />
-            <MaintenanceNav />
             <ReauthBanner valid={reauth_valid} lifetime={900} />
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-6">

@@ -1,9 +1,14 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertCircle,
+    Activity,
     BookOpen,
+    Boxes,
     ClipboardCheck,
+    Database,
     GraduationCap,
+    HardDrive,
+    History,
     UserCog,
     Calendar,
     CheckCircle2,
@@ -16,6 +21,7 @@ import {
     Shield,
     Users,
     UserCheck,
+    ServerCog,
     Wrench,
     X,
 } from 'lucide-react';
@@ -57,7 +63,11 @@ function NavSection({ title, children }) {
     );
 }
 
-export default function AuthenticatedLayout({ title = 'School Management', children }) {
+export default function AuthenticatedLayout({
+    title = 'School Management',
+    children,
+    panel = 'school',
+}) {
     const { auth, flash } = usePage().props;
     const user = auth?.user || {};
     const permissions = user.permissions || [];
@@ -72,7 +82,7 @@ export default function AuthenticatedLayout({ title = 'School Management', child
      * (or its whole section) only renders when the authenticated user holds at
      * least one of the required permissions.
      */
-    const navigation = [
+    const schoolNavigation = [
         {
             section: 'Main Menu',
             items: [
@@ -105,10 +115,10 @@ export default function AuthenticatedLayout({ title = 'School Management', child
                     permissions: ['admissions.view'],
                 },
                 {
-                    label: 'Maintenance',
-                    href: '/admin/maintenance',
-                    icon: Wrench,
-                    active: currentUrl.startsWith('/admin/maintenance'),
+                    label: 'Admin Panel',
+                    href: '/admin/dashboard',
+                    icon: Shield,
+                    active: currentUrl.startsWith('/admin'),
                     permissions: [],
                     superAdminOnly: true,
                 },
@@ -170,6 +180,96 @@ export default function AuthenticatedLayout({ title = 'School Management', child
         },
     ].filter((section) => section.items.length > 0);
 
+    const adminNavigation = [
+        {
+            section: 'Overview',
+            items: [
+                {
+                    label: 'Admin Dashboard',
+                    href: '/admin/dashboard',
+                    icon: LayoutDashboard,
+                    active: currentUrl === '/admin/dashboard',
+                },
+                {
+                    label: 'Back to School Dashboard',
+                    href: '/dashboard',
+                    icon: GraduationCap,
+                    active: false,
+                },
+            ],
+        },
+        {
+            section: 'Administration',
+            items: [
+                {
+                    label: 'Administrators & User Access',
+                    href: '/admin/users',
+                    icon: UserCheck,
+                    active: currentUrl.startsWith('/admin/users'),
+                },
+            ],
+        },
+        {
+            section: 'Database Management',
+            items: [
+                {
+                    label: 'Migrations',
+                    href: '/admin/maintenance/migrations',
+                    icon: Database,
+                    active: currentUrl.startsWith('/admin/maintenance/migrations'),
+                },
+                {
+                    label: 'Seeders',
+                    href: '/admin/maintenance/seeders',
+                    icon: Boxes,
+                    active: currentUrl.startsWith('/admin/maintenance/seeders'),
+                },
+            ],
+        },
+        {
+            section: 'Application Maintenance',
+            items: [
+                {
+                    label: 'Diagnostics',
+                    href: '/admin/maintenance/diagnostics',
+                    icon: Activity,
+                    active: currentUrl.startsWith('/admin/maintenance/diagnostics'),
+                },
+                {
+                    label: 'Cache',
+                    href: '/admin/maintenance/cache',
+                    icon: ServerCog,
+                    active: currentUrl.startsWith('/admin/maintenance/cache'),
+                },
+                {
+                    label: 'Storage',
+                    href: '/admin/maintenance/storage',
+                    icon: HardDrive,
+                    active: currentUrl.startsWith('/admin/maintenance/storage'),
+                },
+                {
+                    label: 'Optimization',
+                    href: '/admin/maintenance/optimization',
+                    icon: Wrench,
+                    active: currentUrl.startsWith('/admin/maintenance/optimization'),
+                },
+            ],
+        },
+        {
+            section: 'Activity & Monitoring',
+            items: [
+                {
+                    label: 'Maintenance History',
+                    href: '/admin/maintenance/history',
+                    icon: History,
+                    active: currentUrl.startsWith('/admin/maintenance/history'),
+                },
+            ],
+        },
+    ];
+
+    const navigation = panel === 'admin' ? adminNavigation : schoolNavigation;
+
     const [userMenuOpen, setUserMenuOpen] = useState(false);
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [flashVisible, setFlashVisible] = useState(true);
@@ -209,7 +309,7 @@ export default function AuthenticatedLayout({ title = 'School Management', child
                                 Greenwood Academy
                             </p>
                             <p className="text-primary-400 text-xs font-medium truncate">
-                                School Management
+                                {panel === 'admin' ? 'Application Admin' : 'School Management'}
                             </p>
                         </div>
                         <button
@@ -237,15 +337,17 @@ export default function AuthenticatedLayout({ title = 'School Management', child
                                 ))}
                             </NavSection>
                         ))}
-                        <StudentPortalNav active={currentUrl} />
+                        {panel === 'school' && <StudentPortalNav active={currentUrl} />}
                     </nav>
 
-                    {/* Stage 3 Active Status & Logout Footer */}
+                    {/* Workspace switch and logout */}
                     <div className="p-3 border-t border-primary-900/60 space-y-2">
-                        <div className="px-3 py-2 rounded-lg bg-primary-900/40 text-[11px] text-primary-300 flex items-center justify-between">
-                            <span>Stage 3 Active</span>
-                            <span className="font-semibold text-emerald-400">Academic Structure</span>
-                        </div>
+                        {panel === 'school' && (
+                            <div className="px-3 py-2 rounded-lg bg-primary-900/40 text-[11px] text-primary-300 flex items-center justify-between">
+                                <span>Stage 3 Active</span>
+                                <span className="font-semibold text-emerald-400">Academic Structure</span>
+                            </div>
+                        )}
                         <button
                             onClick={handleLogout}
                             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium

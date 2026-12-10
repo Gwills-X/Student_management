@@ -1,8 +1,5 @@
 import MaintenanceLayout from "@/Components/MaintenanceLayout";
-import MaintenanceNav, {
-    ReauthBanner,
-    StatusPill,
-} from "@/Components/MaintenanceNav";
+import { ReauthBanner, StatusPill } from "@/Components/MaintenanceNav";
 import { Head, Link } from "@inertiajs/react";
 import {
     AlertTriangle,
@@ -64,16 +61,19 @@ const quickLinks = [
 
 export default function MaintenanceIndex(data) {
     const d = data;
+    const applicationAdmin = d.application_admin ?? false;
+    const title = applicationAdmin ? "Application Admin Dashboard" : "Maintenance";
     const writableOk = Object.values(d.writable_dirs || {}).every(Boolean);
 
     return (
         <MaintenanceLayout
-            title="Maintenance"
-            heading="Maintenance & Deployment"
-            description="Restricted production operations panel. Every action is logged and requires re-authentication."
+            title={title}
+            heading={applicationAdmin ? "Application Admin Dashboard" : "Maintenance & Deployment"}
+            description={applicationAdmin
+                ? "Application status, database readiness, and controlled maintenance operations."
+                : "Restricted production operations panel. Every action is logged and requires re-authentication."}
         >
-            <Head title="Maintenance" />
-            <MaintenanceNav />
+            <Head title={title} />
             <ReauthBanner valid={d.reauth_valid} lifetime={900} />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-6">
@@ -114,8 +114,12 @@ export default function MaintenanceIndex(data) {
                         </StatusPill>
                     </Row>
                     <Row label="Migrations table">
-                        <StatusPill ok={d.migrations_table}>
-                            {d.migrations_table ? "exists" : "missing"}
+                        <StatusPill ok={d.migrations_table === true}>
+                            {d.migrations_table === true
+                                ? "exists"
+                                : d.migrations_table === false
+                                  ? "missing"
+                                  : "unknown"}
                         </StatusPill>
                     </Row>
                     <Row label="Build manifest">

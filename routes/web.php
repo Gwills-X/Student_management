@@ -25,6 +25,7 @@ use App\Http\Controllers\Maintenance\OptimizationController;
 use App\Http\Controllers\Maintenance\ReauthController;
 use App\Http\Controllers\Maintenance\SeederController;
 use App\Http\Controllers\Maintenance\StorageController;
+use App\Http\Middleware\EnsureSuperAdmin;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -169,6 +170,29 @@ Route::middleware('auth')->group(function () {
 Route::get('/', function () {
     return redirect()->route('dashboard');
 });
+
+// ── Application Admin Panel ───────────────────────────────────────
+// The general admin panel is Super Administrator-only. Maintenance
+// operations remain behind their additional configuration and re-auth gates.
+Route::middleware(['auth', EnsureSuperAdmin::class])
+    ->prefix('admin')
+    ->name('admin.')
+    ->group(function () {
+        Route::get('/', function () {
+            return redirect()->route('admin.dashboard');
+        })->name('index');
+
+        Route::get('/dashboard', [MaintenanceDashboardController::class, 'admin'])
+            ->name('dashboard');
+
+        Route::get('/users', [UserController::class, 'index'])->name('users.index');
+        Route::post('/users', [UserController::class, 'store'])->name('users.store');
+        Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
+        Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])
+            ->name('users.toggle-status');
+        Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])
+            ->name('users.reset-password');
+    });
 
 // ── Production Deployment & Maintenance Panel ─────────────────────
 // Restricted to authenticated Super Administrators. Every mutating

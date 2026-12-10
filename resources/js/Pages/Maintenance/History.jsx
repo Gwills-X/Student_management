@@ -1,5 +1,4 @@
 import MaintenanceLayout from "@/Components/MaintenanceLayout";
-import MaintenanceNav from "@/Components/MaintenanceNav";
 import Pagination from "@/Components/Pagination";
 import { Head, router } from "@inertiajs/react";
 import { useState } from "react";
@@ -37,7 +36,6 @@ export default function MaintenanceHistory({ logs, filters }) {
             description="Audit trail of every maintenance action: who, what, when and whether it succeeded."
         >
             <Head title="History — Maintenance" />
-            <MaintenanceNav />
 
             {/* Filters */}
             <div className="bg-white border border-gray-200 rounded-2xl p-4 mb-5 shadow-sm flex flex-col sm:flex-row gap-3">
@@ -106,8 +104,18 @@ export default function MaintenanceHistory({ logs, filters }) {
                                         </span>
                                     </div>
                                     {log.output && (
-                                        <p className="mt-1 text-xs text-gray-500 break-words">
+                                        <pre className="mt-1 text-xs text-gray-500 whitespace-pre-wrap break-words font-sans">
                                             {log.output}
+                                        </pre>
+                                    )}
+                                    {(log.started_at || log.completed_at) && (
+                                        <p className="mt-1 text-[11px] text-gray-400">
+                                            {log.started_at
+                                                ? `Started: ${log.started_at}`
+                                                : "Start time unavailable"}
+                                            {log.completed_at
+                                                ? ` · Completed: ${log.completed_at}`
+                                                : " · Operation incomplete"}
                                         </p>
                                     )}
                                     <p className="mt-1 text-[11px] text-gray-400">

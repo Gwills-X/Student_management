@@ -1,5 +1,5 @@
 import MaintenanceLayout from "@/Components/MaintenanceLayout";
-import MaintenanceNav, { ReauthBanner } from "@/Components/MaintenanceNav";
+import { ReauthBanner } from "@/Components/MaintenanceNav";
 import { Head, router } from "@inertiajs/react";
 import { useState } from "react";
 import {
@@ -39,7 +39,6 @@ export default function ConfirmOperation({
             description="This page only shows what will happen. Nothing has been executed yet."
         >
             <Head title={`Confirm — ${operation.label}`} />
-            <MaintenanceNav />
             <ReauthBanner valid={reauth_valid} lifetime={900} />
 
             <div className="max-w-2xl mx-auto">
@@ -107,14 +106,23 @@ export default function ConfirmOperation({
                         </div>
 
                         {/* Optional context (migration status / link status) */}
-                        {status?.available && (
+                        {status?.available &&
+                            Number.isInteger(status.pending_count) && (
                             <div className="rounded-xl border border-gray-200 px-4 py-3 text-sm text-gray-600 flex items-center gap-2">
                                 <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />
                                 <span>
-                                    {status.ran_count} migration(s) already ran
-                                    · <strong>{status.pending_count}</strong>{" "}
+                                    {status.executed_count} migration(s)
+                                    recorded ·{" "}
+                                    <strong>{status.pending_count}</strong>{" "}
                                     pending
                                 </span>
+                            </div>
+                        )}
+                        {status?.available === false && (
+                            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                                {status.database_error ??
+                                    status.error ??
+                                    "Migration status is unavailable."}
                             </div>
                         )}
                         {status && status.available === undefined && (
@@ -142,7 +150,12 @@ export default function ConfirmOperation({
                             <button
                                 type="button"
                                 onClick={runNow}
-                                disabled={processing}
+                                disabled={
+                                    processing ||
+                                    (operation.kind === "migrations.run" &&
+                                        (!status?.can_run ||
+                                            status.pending_count < 1))
+                                }
                                 className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white shadow-sm transition-colors disabled:opacity-50 ${
                                     operation.danger
                                         ? "bg-red-600 hover:bg-red-700"

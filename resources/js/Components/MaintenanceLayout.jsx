@@ -1,11 +1,8 @@
-import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout";
+import ApplicationAdminLayout from "@/Layouts/ApplicationAdminLayout";
 import { usePage } from "@inertiajs/react";
-import { useEffect } from "react";
 
 /**
- * Shared scaffold for all maintenance pages: wraps in the authenticated
- * layout with the maintenance header + sub-navigation, and surfaces the
- * global flash messages as dismissible banners.
+ * Shared scaffold for maintenance pages inside the Application Admin Panel.
  */
 export default function MaintenanceLayout({
     title,
@@ -16,7 +13,7 @@ export default function MaintenanceLayout({
     const { flash } = usePage().props;
 
     return (
-        <AuthenticatedLayout title={title}>
+        <ApplicationAdminLayout title={title}>
             <div className="py-8 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
                 <div className="mb-6">
                     <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
@@ -47,6 +44,6 @@ export default function MaintenanceLayout({
 
                 {children}
             </div>
-        </AuthenticatedLayout>
+        </ApplicationAdminLayout>
     );
 }

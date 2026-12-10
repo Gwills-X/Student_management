@@ -17,7 +17,6 @@ class MigrationController extends Controller
     {
         return Inertia::render('Maintenance/Migrations', [
             'status'       => $this->service->migrationStatus(),
-            'db_connected' => $this->service->dbConnected(),
             'reauth_valid' => $this->service->reauthValid(),
         ]);
     }
@@ -28,18 +27,20 @@ class MigrationController extends Controller
      */
     public function confirm()
     {
+        $status = $this->service->migrationStatus();
+
         return Inertia::render('Maintenance/ConfirmOperation', [
             'operation' => [
-                'kind'     => 'migrations.run',
-                'label'    => 'Run pending database migrations',
-                'command'  => 'php artisan migrate --force',
-                'danger'   => true,
-                'impact'   => 'Executes all pending migrations against the PRODUCTION database and may permanently change data. Rollback/refresh/fresh/wipe commands are permanently blocked from this panel. Back up the database before continuing.',
-                'payload'  => [],
+                'kind' => 'migrations.run',
+                'label' => 'Run pending database migrations',
+                'command' => 'php artisan migrate --force',
+                'danger' => true,
+                'impact' => 'Executes all pending migrations against the PRODUCTION database and may permanently change data. Rollback/refresh/fresh/wipe commands are permanently blocked from this panel. Back up the database before continuing.',
+                'payload' => [],
                 'endpoint' => route('maintenance.migrations.run'),
-                'back'     => route('maintenance.migrations.index'),
+                'back' => route('maintenance.migrations.index'),
             ],
-            'status'       => $this->service->migrationStatus(),
+            'status'       => $status,
             'reauth_valid' => $this->service->reauthValid(),
         ]);
     }
@@ -54,7 +55,11 @@ class MigrationController extends Controller
             return back()->with('error', $error);
         }
 
-        $result = $this->service->withLock('migrations.run', null, fn () => $this->service->runMigrations());
+        $result = $this->service->withLock(
+            'migrations.run',
+            null,
+            fn () => $this->service->runMigrations(),
+        );
 
         $flash = $result['success'] ? 'success' : 'error';
 

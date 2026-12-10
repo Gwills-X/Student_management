@@ -17,6 +17,14 @@ class DashboardController extends Controller
         return Inertia::render('Maintenance/Index', $this->service->dashboardData());
     }
 
+    public function admin()
+    {
+        return Inertia::render('Maintenance/Index', array_merge(
+            $this->service->dashboardData(),
+            ['application_admin' => true],
+        ));
+    }
+
     public function diagnostics()
     {
         return Inertia::render('Maintenance/Diagnostics', $this->service->dashboardData());

@@ -1,3 +1,4 @@
+import ApplicationAdminLayout from '@/Layouts/ApplicationAdminLayout';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import ConfirmationModal from '@/Components/ConfirmationModal';
 import Pagination from '@/Components/Pagination';
@@ -30,9 +31,12 @@ export default function Index({
     filters = {},
     availableRoles = [],
     stats = {},
+    application_admin = false,
 }) {
     const { auth } = usePage().props;
     const currentUser = auth?.user || {};
+    const accountPath = application_admin ? '/admin/users' : '/users';
+    const Layout = application_admin ? ApplicationAdminLayout : AuthenticatedLayout;
 
     // Filter states
     const [search, setSearch] = useState(filters.search || '');
@@ -69,7 +73,7 @@ export default function Index({
 
     function handleCreateSubmit(e) {
         e.preventDefault();
-        createForm.post('/users', {
+        createForm.post(accountPath, {
             onSuccess: () => {
                 setCreateModalOpen(false);
                 createForm.reset();
@@ -99,7 +103,7 @@ export default function Index({
 
     function handleEditSubmit(e) {
         e.preventDefault();
-        editForm.put(`/users/${selectedUser.id}`, {
+        editForm.put(`${accountPath}/${selectedUser.id}`, {
             onSuccess: () => {
                 setEditModalOpen(false);
                 setSelectedUser(null);
@@ -121,7 +125,7 @@ export default function Index({
 
     function handleResetPasswordSubmit(e) {
         e.preventDefault();
-        resetPasswordForm.post(`/users/${selectedUser.id}/reset-password`, {
+        resetPasswordForm.post(`${accountPath}/${selectedUser.id}/reset-password`, {
             onSuccess: () => {
                 setResetPasswordModalOpen(false);
                 setSelectedUser(null);
@@ -142,7 +146,7 @@ export default function Index({
             confirmText: action === 'deactivate' ? 'Deactivate' : 'Activate',
             isDanger: action === 'deactivate',
             onConfirm: () => {
-                router.patch(`/users/${u.id}/toggle-status`, {}, {
+                router.patch(`${accountPath}/${u.id}/toggle-status`, {}, {
                     onFinish: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
                 });
             },
@@ -152,7 +156,7 @@ export default function Index({
     function handleFilter(e) {
         e?.preventDefault();
         router.get(
-            '/users',
+            accountPath,
             {
                 search: search || undefined,
                 role: role || undefined,
@@ -168,11 +172,11 @@ export default function Index({
         setRole('');
         setIsActive('');
         setLinkedStatus('');
-        router.get('/users', {}, { replace: true });
+        router.get(accountPath, {}, { replace: true });
     }
 
     return (
-        <AuthenticatedLayout title="User Administration">
+        <Layout title={application_admin ? "Administrator Management" : "User Administration"}>
             <div className="space-y-6 max-w-7xl mx-auto">
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -718,6 +722,6 @@ export default function Index({
                 onConfirm={confirmModal.onConfirm}
                 onClose={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
             />
-        </AuthenticatedLayout>
+        </Layout>
     );
 }

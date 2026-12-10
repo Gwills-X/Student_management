@@ -1,14 +1,34 @@
-# Production Maintenance & Deployment Panel
+# Application Admin Panel: Production Maintenance & Deployment
 
-A restricted, browser-based panel for running approved Laravel maintenance
-operations on shared hosting (InfinityFree) where no SSH access exists.
-Accessible only to authenticated **Super Administrator** accounts, protected
-by a second, deployment-only password, CSRF, rate limiting, a concurrency
-lock, and a full audit trail.
+A Super Administrator-only application panel with a restricted, browser-based
+area for running approved Laravel maintenance operations on shared hosting
+(InfinityFree) where no SSH access exists. Maintenance operations are
+protected by a second, deployment-only password, CSRF, rate limiting, a
+concurrency lock, and a full audit trail.
 
 It is **not** a web terminal: no arbitrary Artisan, PHP, SQL, shell, file or
 class execution exists. Every runnable command comes from a server-side
 allowlist in `config/maintenance.php`.
+
+## Panel separation
+
+- Login continues to send every user, including Super Administrators, to the
+  School Dashboard at `/dashboard`.
+- The School Dashboard shows an **Admin Panel** switch only to Super
+  Administrators. `/admin/dashboard` opens the separate application-admin
+  navigation with the existing account, database, maintenance, and
+  maintenance-history features. **Back to School Dashboard** returns to
+  `/dashboard`.
+- `/admin/users` reuses the existing account-management controller and policy
+  through Super Administrator-protected routes. The school `/users` routes
+  remain permission-based for school administrators.
+- Maintenance routes remain under `/admin/maintenance/*` and retain their
+  enabled/configuration checks, rate limiting, allowlists, and
+  re-authentication requirements. The Admin Dashboard and account-management
+  page do not depend on maintenance being enabled.
+- Standalone role/permission CRUD, application-settings pages, and a technical
+  log viewer are not part of the existing implementation and are not added by
+  this panel separation.
 
 ---
 
@@ -16,6 +36,13 @@ allowlist in `config/maintenance.php`.
 
 | Method | URL                                   | Name                             | Purpose                             |
 | ------ | ------------------------------------- | -------------------------------- | ----------------------------------- |
+| GET    | `/admin`                              | `admin.index`                    | Redirect to the Admin Dashboard     |
+| GET    | `/admin/dashboard`                    | `admin.dashboard`                | Application Admin Dashboard         |
+| GET    | `/admin/users`                        | `admin.users.index`              | Protected account-management view   |
+| POST   | `/admin/users`                        | `admin.users.store`               | Create an account                   |
+| PUT    | `/admin/users/{user}`                 | `admin.users.update`              | Update account and role             |
+| PATCH  | `/admin/users/{user}/toggle-status`   | `admin.users.toggle-status`       | Activate/deactivate an account      |
+| POST   | `/admin/users/{user}/reset-password`  | `admin.users.reset-password`      | Reset an account password           |
 | GET    | `/admin/maintenance`                  | `maintenance.dashboard`          | Overview dashboard (safe)           |
 | GET    | `/admin/maintenance/diagnostics`      | `maintenance.diagnostics`        | Full system diagnostics (safe)      |
 | GET    | `/admin/maintenance/reauthenticate`   | `maintenance.reauth`             | Password prompt                     |
@@ -70,6 +97,78 @@ Seeder group confirmation uses `?group={group-slug}`.
 
 ---
 
+## Production migration management
+
+The Migrations page compares every `database/migrations/*.php` filename with
+Laravel's `migrations` table. It shows executed and pending files, each
+executed migration's batch, and migration records whose file is missing from
+the deployment. Viewing or refreshing the page is read-only; it never runs
+migrations.
+
+### Release workflow
+
+1. Create a new migration locally, for example:
+
+   ```sh
+   php artisan make:migration add_example_column_to_students_table
+   ```
+
+2. Write a forward-only schema change. Do not edit a migration that has
+   already run in production; create another migration for corrections.
+   Review its `up()` method carefully and test it against a local/test
+   database containing representative data.
+3. Commit and push the migration and related application changes. The
+   existing GitHub Actions workflow builds the React assets and deploys files
+   over FTP; it does **not** run migrations or seeders automatically.
+4. Back up/export the live database using the hosting control panel before
+   changing its schema.
+5. Sign in as a Super Administrator, open **Admin Panel → Database
+   Management → Migrations**, and
+   select **Refresh Status**. Confirm that the new file is listed as Pending
+   and that the connection and tracking-table status are valid.
+6. Re-authenticate with the deployment password. Select **Run Pending
+   Migrations**, review the confirmation, and run it once. The server invokes
+   Laravel's `migrate --force`, which runs pending migrations only. Read the
+   returned Artisan output and refresh the page to verify the migration is
+   Executed with a batch number and that the pending count is zero.
+7. Open **Admin Panel → Activity & Monitoring → Maintenance History** to
+   review the administrator, result, start/completion times, and sanitized
+   command output.
+
+When there are no pending migrations, the page says:
+**“Your database is up to date. There are no pending migrations.”**
+
+If the `migrations` table is missing, the page lists migration files as
+pending. An initial run is enabled only when the target database contains no
+tables. If other tables already exist, the panel blocks the run because
+blindly replaying all migration files could collide with or damage a live
+schema. Back up the database and reconcile its existing schema/history before
+proceeding. A database connection or metadata-query error is shown as an
+error, not misreported as a missing table or as a list of pending migrations.
+
+### Migration troubleshooting and production safety
+
+- **Connection error:** verify database availability and connection settings
+  through the host's secure control panel. Do not paste credentials into
+  tickets, logs, or this panel.
+- **Missing tracking table with existing tables:** do not click through or
+  create a blank tracking table manually. First determine which migrations
+  correspond to the existing schema, take a backup, and have an administrator
+  reconcile the migration history safely.
+- **Migration failure:** read the sanitized Artisan output and operation
+  history, fix the cause in a new migration or deployment, then refresh status.
+  Laravel skips migrations it has already recorded. Never use rollback,
+  refresh, fresh, wipe, or table-drop commands to recover production data.
+- Existing production migration files must remain unchanged after execution.
+  Laravel identifies completed work by migration filename; changing an
+  executed file does not create a new tracked migration and can make local and
+  production schemas diverge.
+- Production migrations are forward-only. Never run `migrate:fresh`,
+  `migrate:refresh`, `migrate:reset`, `migrate:rollback`, `db:wipe`, or manual
+  table truncation/deletion against the live school database.
+
+---
+
 ## Required production configuration
 
 Add to `.env` on the server (via your host's file manager — the panel never
@@ -94,9 +193,9 @@ MAINTENANCE_RATE_LIMIT=10                # requests per minute per user
    `.env`. Only the hash is stored; the plain password never touches the
    server, the codebase, git, or the audit log.
 
-3. Verify the panel loads: log in as a Super Administrator and open
-   `/admin/maintenance`. If `MAINTENANCE_PASSWORD_HASH` is missing the panel
-   refuses to run (403) instead of operating unsecured.
+3. Verify the Admin Panel loads at `/admin/dashboard`, then open
+   `/admin/maintenance`. If `MAINTENANCE_PASSWORD_HASH` is missing, maintenance
+   pages refuse to run (403) instead of operating unsecured.
 
 ### Emergency disable
 
@@ -144,13 +243,16 @@ FTP workflow.
 1. **Deploy code** with your GitHub Actions FTP workflow (build assets with
    `npm run build` in CI so `public/build/manifest.json` ships, or run it
    locally and include `public/build` in the upload).
-2. **Open the panel**: `/admin/maintenance` → verify the diagnostics are green
-   (build manifest found, DB connected, key configured).
+2. **Open the Admin Panel**: `/admin/dashboard` → verify the diagnostics are
+   green (build manifest found, DB connected, key configured). Maintenance
+   operations remain available at `/admin/maintenance`.
 3. **Re-authenticate** with the deployment password (unlock window: 15 min
    by default).
-4. **Run pending migrations** — _back up the database first_ (InfinityFree's
-   control panel offers a database backup/export). The panel runs only
-   `migrate --force`; rollback/refresh/fresh/wipe are hard-blocked.
+4. **Check and run pending migrations** — _back up the database first_
+   (InfinityFree's control panel offers a database backup/export). Verify the
+   pending files on the Migrations page, then use its confirmed action. The
+   panel runs only `migrate --force`; rollback/refresh/fresh/wipe are
+   hard-blocked. Deployment itself does not migrate or seed the database.
 5. **Run approved seeders** if the release added new reference data.
 6. **Cache**: clear `config`, `route`, `view` caches first, then rebuild the
    ones the release needs. Route caching fails cleanly if any route uses a
@@ -178,8 +280,9 @@ FTP workflow.
   resumable (already-run migrations are skipped), so re-run after a timeout.
 - **File permissions / writability**: check the Storage page. If a directory
   is not writable, raise a support ticket rather than chmod 777.
-- **Lock manager**: `Cache::lock()` is unavailable on the file/array stores;
-  the panel uses a portable `Cache::add` spinlock that works everywhere.
+- **Lock manager**: Laravel's atomic `Cache::lock()` is supported by the
+  configured file cache store. Maintenance operations share a 600-second
+  lease and release only the lock they own.
 
 ---
 
@@ -191,13 +294,14 @@ FTP workflow.
 - Sensitive POST operations additionally require a fresh password grant
   (session-based, expires after `MAINTENANCE_REAUTH_LIFETIME` seconds).
 - Per-user rate limiting (`maintenance.rate_limit`) on every route.
-- One mutating operation at a time via a concurrency lock with a 120 s TTL,
+- One mutating operation at a time via an atomic concurrency lock with a 600 s TTL,
   always released in `finally`.
 - All Artisan commands are hardcoded allowlist entries; forbidden commands
   (`migrate:fresh`, `migrate:rollback`, `db:wipe`, …) are blocked even if
   config is tampered with.
-- Audit logs store actor, action, target, result, sanitized output and IP —
-  never passwords, credentials, stack traces or environment values.
+- Audit logs store actor, action, target, result, start/completion times,
+  sanitized output and IP — never passwords, credentials, stack traces or
+  environment values. Seeder runs are recorded in the same history.
 - Output is sanitized (secrets redacted, absolute paths masked, truncated)
   before reaching the UI or the log.
 
@@ -208,11 +312,11 @@ disabled panel, missing password config, reauth required/invalid/valid,
 password never logged, GET-confirmation pages rendering without executing
 (no audit entries created), unknown slug/key rejection on GET and POST,
 approved seeder execution + audit, approved-only POST execution,
-history access control, and rate limiting (21 tests, 145 assertions).
+history access control, and rate limiting. Migration status, safety guards,
+execution output, locking, and audit timestamps are covered by
+`tests/Feature/MaintenanceMigrationManagementTest.php`.
 
-## Migration note
-
-The audit log table (`maintenance_logs`) ships as a normal migration. Run
-`php artisan migrate` locally before deploying, or let the panel's
-"Run pending migrations" action create it on the server. Until that
-migration has run, the history feature simply shows an empty table.
+The audit log table (`maintenance_logs`) and its operation timing columns
+ship as normal forward migrations. The panel can bootstrap the audit table
+when the first migration run creates it; until then, audit fallback messages
+are written to Laravel's application log.

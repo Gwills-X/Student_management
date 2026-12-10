@@ -16,8 +16,8 @@ class SeederController extends Controller
     public function index()
     {
         return Inertia::render('Maintenance/Seeders', [
-            'seeders'      => $this->service->seederRegistry(),
-            'groups'       => $this->service->seederGroups(),
+            'seeders' => $this->service->seederRegistry(),
+            'groups' => $this->service->seederGroups(),
             'reauth_valid' => $this->service->reauthValid(),
         ]);
     }
@@ -29,7 +29,7 @@ class SeederController extends Controller
     public function confirm(Request $request)
     {
         $seederSlug = $request->query('seeder');
-        $groupSlug  = $request->query('group');
+        $groupSlug = $request->query('group');
 
         if ($groupSlug) {
             $groups = collect(config('maintenance.seeder_groups', []));
@@ -42,14 +42,14 @@ class SeederController extends Controller
 
             return Inertia::render('Maintenance/ConfirmOperation', [
                 'operation' => [
-                    'kind'     => 'seeders.group',
-                    'label'    => "Run seeder group: {$groupSlug}",
-                    'command'  => 'db:seed — member seeders: '.implode(', ', $group['seeders'] ?? []),
-                    'danger'   => true,
-                    'impact'   => 'Runs each member seeder against the PRODUCTION database. Seeders can create or update records. Back up the database before continuing.',
-                    'payload'  => ['group' => $groupSlug],
+                    'kind' => 'seeders.group',
+                    'label' => "Run seeder group: {$groupSlug}",
+                    'command' => 'db:seed — member seeders: '.implode(', ', $group['seeders'] ?? []),
+                    'danger' => true,
+                    'impact' => 'Runs each member seeder against the PRODUCTION database. Seeders can create or update records. Back up the database before continuing.',
+                    'payload' => ['group' => $groupSlug],
                     'endpoint' => route('maintenance.seeders.run'),
-                    'back'     => route('maintenance.seeders.index'),
+                    'back' => route('maintenance.seeders.index'),
                 ],
                 'reauth_valid' => $this->service->reauthValid(),
             ]);
@@ -76,14 +76,14 @@ class SeederController extends Controller
 
         return Inertia::render('Maintenance/ConfirmOperation', [
             'operation' => [
-                'kind'     => 'seeders.run',
-                'label'    => "Run seeder: {$seederSlug}",
-                'command'  => "php artisan db:seed --class={$entry['class']} --force",
-                'danger'   => true,
-                'impact'   => ($entry['description'] ?? '').' Seeders can modify production data — back up first.',
-                'payload'  => ['slug' => $seederSlug],
+                'kind' => 'seeders.run',
+                'label' => "Run seeder: {$seederSlug}",
+                'command' => "php artisan db:seed --class={$entry['class']} --force",
+                'danger' => true,
+                'impact' => ($entry['description'] ?? '').' Seeders can modify production data — back up first.',
+                'payload' => ['slug' => $seederSlug],
                 'endpoint' => route('maintenance.seeders.run'),
-                'back'     => route('maintenance.seeders.index'),
+                'back' => route('maintenance.seeders.index'),
             ],
             'reauth_valid' => $this->service->reauthValid(),
         ]);
@@ -96,7 +96,7 @@ class SeederController extends Controller
     public function run(Request $request)
     {
         $validated = $request->validate([
-            'slug'  => ['nullable', 'string', 'max:64'],
+            'slug' => ['nullable', 'string', 'max:64'],
             'group' => ['nullable', 'string', 'max:64'],
         ]);
 
@@ -121,12 +121,13 @@ class SeederController extends Controller
                 foreach ($group['seeders'] ?? [] as $slug) {
                     $res = $this->service->runSeeder($slug);
                     $allSuccess = $allSuccess && $res['success'];
-                    $allOutput[] = ($slug.': ').($res['output'] ?? '');
+                    $resultLabel = $res['success'] ? 'success' : 'failure';
+                    $allOutput[] = "{$slug} [{$resultLabel}]: ".($res['output'] ?? '');
                 }
 
                 return [
                     'success' => $allSuccess,
-                    'output'  => implode(' | ', $allOutput),
+                    'output' => implode(' | ', $allOutput),
                 ];
             });
 

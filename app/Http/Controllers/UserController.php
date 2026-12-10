@@ -66,6 +66,7 @@ class UserController extends Controller
             'filters' => $filters,
             'availableRoles' => $availableRoles,
             'stats' => $stats,
+            'application_admin' => $request->routeIs('admin.users.index'),
         ]);
     }
 

@@ -1,5 +1,5 @@
 import MaintenanceLayout from "@/Components/MaintenanceLayout";
-import MaintenanceNav, { ReauthBanner } from "@/Components/MaintenanceNav";
+import { ReauthBanner } from "@/Components/MaintenanceNav";
 import ConfirmationModal from "@/Components/ConfirmationModal";
 import { Head, router } from "@inertiajs/react";
 import { useState } from "react";
@@ -31,7 +31,6 @@ export default function MaintenanceSeeders({ seeders, groups, reauth_valid }) {
             description="Only seeder classes registered in the server-side allowlist (config/maintenance.php) can be executed."
         >
             <Head title="Seeders — Maintenance" />
-            <MaintenanceNav />
             <ReauthBanner valid={reauth_valid} lifetime={900} />
 
             <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 mb-5 text-sm text-amber-800 flex items-start gap-3">

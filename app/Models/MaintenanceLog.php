@@ -21,9 +21,13 @@ class MaintenanceLog extends Model
         'success',
         'output',
         'ip_address',
+        'started_at',
+        'completed_at',
     ];
 
     protected $casts = [
         'success' => 'boolean',
+        'started_at' => 'datetime',
+        'completed_at' => 'datetime',
     ];
 }

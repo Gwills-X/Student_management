@@ -61,7 +61,7 @@ class MigrationController extends Controller
             fn () => $this->service->runMigrations(),
         );
 
-        $flash = $result['success'] ? 'success' : 'error';
+        $flash = $result['success'] ? 'success' : 'errors';
 
         return back()->with($flash, $result['output']);
     }

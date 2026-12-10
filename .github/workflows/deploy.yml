@@ -65,6 +65,7 @@ jobs:
           local-dir: ./
           server-dir: /htdocs/
           dangerous-clean-slate: false
+          state-name: ftp-deploy-sync-state.json
 
           # Protect important files and folders from deployment.
           # NOTE: storage/ is deliberately NOT excluded wholesale. The runtime
@@ -98,5 +99,5 @@ jobs:
             **/storage/inertia-devtools/**
             **/storage/*.key
             **/storage/pail/**
-            **/.ftp-deploy-sync-state.json
+            # **/.ftp-deploy-sync-state.json
             index2.html

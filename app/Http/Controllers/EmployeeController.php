@@ -70,16 +70,8 @@ class EmployeeController extends Controller
 
         $categories = EmployeeCategory::where('is_active', true)->get();
 
-        $user = auth()->user();
-        $rolesQuery = Role::query();
-        if (! $user->hasRole('Super Administrator')) {
-            $rolesQuery->where('name', '!=', 'Super Administrator');
-        }
-        $availableRoles = $rolesQuery->pluck('name');
-
         return Inertia::render('Employees/Create', [
             'categories' => $categories,
-            'availableRoles' => $availableRoles,
             'employmentTypes' => ['Full-time', 'Part-time', 'Contract', 'Probation', 'Temporary'],
             'employmentStatuses' => ['Active', 'On Leave', 'Suspended', 'Retired', 'Resigned', 'Terminated'],
             'genders' => ['Male', 'Female', 'Other'],
@@ -103,31 +95,11 @@ class EmployeeController extends Controller
                 $photoPath = $request->file('profile_photo')->store('profile_photos', 'public');
             }
 
-            // 3. Optional User account creation
-            $userId = null;
-            if ($request->boolean('create_account')) {
-                // Security: ordinary administrators cannot grant 'Super Administrator'
-                $role = $validated['account_role'];
-                if ($role === 'Super Administrator' && ! auth()->user()->hasRole('Super Administrator')) {
-                    abort(403, 'Unauthorized to assign Super Administrator role.');
-                }
-
-                $user = User::create([
-                    'name' => trim("{$validated['first_name']} {$validated['last_name']}"),
-                    'username' => $validated['account_username'],
-                    'email' => ! empty($validated['email']) ? $validated['email'] : null,
-                    'password' => $validated['account_password'],
-                    'is_active' => $request->boolean('account_is_active', true),
-                ]);
-
-                $user->assignRole($role);
-                $userId = $user->id;
-            }
-
-            // 4. Create Employee record
+            // Create the employee record first. Login accounts are created
+            // separately from the employee profile after this record exists.
             return Employee::create([
                 'employee_number' => $employeeNumber,
-                'user_id' => $userId,
+                'user_id' => null,
                 'first_name' => $validated['first_name'],
                 'middle_name' => $validated['middle_name'] ?? null,
                 'last_name' => $validated['last_name'],
@@ -169,12 +141,10 @@ class EmployeeController extends Controller
         ]);
 
         // Available roles for account creation / editing
-        $currentUser = auth()->user();
-        $rolesQuery = Role::query();
-        if (! $currentUser->hasRole('Super Administrator')) {
-            $rolesQuery->where('name', '!=', 'Super Administrator');
-        }
-        $availableRoles = $rolesQuery->pluck('name');
+        // Only staff roles may be assigned from an employee profile.
+        $availableRoles = Role::query()
+            ->whereIn('name', User::STAFF_ROLES)
+            ->pluck('name');
 
         // Unlinked users who can be connected to this employee
         $unlinkedUsers = User::whereDoesntHave('employee')
@@ -183,7 +153,6 @@ class EmployeeController extends Controller
 
         return Inertia::render('Employees/Show', [
             'employee' => $employee,
-            'availableRoles' => $availableRoles,
             'unlinkedUsers' => $unlinkedUsers,
             'employmentStatuses' => ['Active', 'On Leave', 'Suspended', 'Retired', 'Resigned', 'Terminated'],
             'documentTypes' => [

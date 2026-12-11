@@ -110,6 +110,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'Form Master',
             'Assistant Form Master',
             'Student',
+            'Applicant',
         ];
 
         foreach ($roles as $roleName) {
@@ -126,6 +127,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'users.view',
             'users.create',
             'users.edit',
+            'users.delete',
             'users.activate',
             'users.reset_password',
             'roles.view',

@@ -77,6 +77,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
     Route::post('/users', [UserController::class, 'store'])->name('users.store');
     Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
+    Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
     Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
     Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
 
@@ -167,9 +168,7 @@ Route::middleware('auth')->group(function () {
 
 // ── Root redirect ──────────────────────────────────────────────────────────
 // ── Root redirect ──────────────────────────────────────────────────
-Route::get('/', function () {
-    return redirect()->route('dashboard');
-});
+Route::redirect('/', '/dashboard');
 
 // ── Application Admin Panel ───────────────────────────────────────
 // The general admin panel is Super Administrator-only. Maintenance
@@ -178,9 +177,7 @@ Route::middleware(['auth', EnsureSuperAdmin::class])
     ->prefix('admin')
     ->name('admin.')
     ->group(function () {
-        Route::get('/', function () {
-            return redirect()->route('admin.dashboard');
-        })->name('index');
+        Route::redirect('/', '/admin/dashboard')->name('index');
 
         Route::get('/dashboard', [MaintenanceDashboardController::class, 'admin'])
             ->name('dashboard');
@@ -188,6 +185,7 @@ Route::middleware(['auth', EnsureSuperAdmin::class])
         Route::get('/users', [UserController::class, 'index'])->name('users.index');
         Route::post('/users', [UserController::class, 'store'])->name('users.store');
         Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
+        Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
         Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])
             ->name('users.toggle-status');
         Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])

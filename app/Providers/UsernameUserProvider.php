@@ -38,6 +38,15 @@ class UsernameUserProvider extends EloquentUserProvider
             $query->where($key, is_string($value) ? trim($value) : $value);
         }
 
-        return $query->first();
+        $user = $query->first();
+
+        // Staff-role accounts must be linked to a real employee record.
+        // Student accounts and role-less admission applicant accounts remain
+        // eligible for login through their existing workflows.
+        if ($user && ! $user->isSuperAdmin() && $user->isStaffAccount() && ! $user->employee()->exists()) {
+            return null;
+        }
+
+        return $user;
     }
 }

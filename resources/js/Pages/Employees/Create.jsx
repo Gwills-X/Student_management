@@ -9,19 +9,14 @@ import {
     Camera,
     Check,
     GraduationCap,
-    Lock,
     Phone,
-    Plus,
-    Shield,
     User,
-    UserCheck,
     Users,
 } from 'lucide-react';
 import { useState } from 'react';
 
 export default function Create({
     categories = [],
-    availableRoles = [],
     employmentTypes = [],
     employmentStatuses = [],
     genders = [],
@@ -57,12 +52,6 @@ export default function Create({
         qualifications: '',
         additional_notes: '',
 
-        // Optional User Account
-        create_account: false,
-        account_username: '',
-        account_password: '',
-        account_role: availableRoles.length > 0 ? availableRoles[0] : '',
-        account_is_active: true,
     });
 
     function handlePhotoChange(e) {
@@ -467,105 +456,6 @@ export default function Create({
                                 />
                             </div>
                         </div>
-                    </div>
-
-                    {/* 5. Optional Immediate User Account Creation */}
-                    <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-4">
-                        <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                            <div className="flex items-center gap-2.5">
-                                <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
-                                    <UserCheck className="w-4 h-4" />
-                                </div>
-                                <div>
-                                    <h2 className="text-base font-bold text-gray-900">System Login Account</h2>
-                                    <p className="text-xs text-gray-500">
-                                        An employee can exist without a login account. Enable only if this staff member needs portal access.
-                                    </p>
-                                </div>
-                            </div>
-                            <label className="relative inline-flex items-center cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={data.create_account}
-                                    onChange={(e) => setData('create_account', e.target.checked)}
-                                    className="sr-only peer"
-                                />
-                                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary-600"></div>
-                            </label>
-                        </div>
-
-                        {data.create_account && (
-                            <div className="pt-2 grid grid-cols-1 md:grid-cols-3 gap-4 animate-in fade-in duration-150">
-                                {/* Username */}
-                                <div>
-                                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                                        Login Username <span className="text-red-500">*</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        required={data.create_account}
-                                        value={data.account_username}
-                                        onChange={(e) => setData('account_username', e.target.value)}
-                                        placeholder="Letters, numbers only"
-                                        className={`w-full px-3 py-2 text-xs rounded-xl border ${errors.account_username ? 'border-red-500 bg-red-50' : 'border-gray-300'} focus:outline-none focus:ring-2 focus:ring-primary-500`}
-                                    />
-                                    {errors.account_username && (
-                                        <p className="text-xs text-red-600 mt-1">{errors.account_username}</p>
-                                    )}
-                                </div>
-
-                                {/* Password */}
-                                <div>
-                                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                                        Initial Password <span className="text-red-500">*</span>
-                                    </label>
-                                    <input
-                                        type="password"
-                                        required={data.create_account}
-                                        value={data.account_password}
-                                        onChange={(e) => setData('account_password', e.target.value)}
-                                        placeholder="Min 8 characters"
-                                        className={`w-full px-3 py-2 text-xs rounded-xl border ${errors.account_password ? 'border-red-500 bg-red-50' : 'border-gray-300'} focus:outline-none focus:ring-2 focus:ring-primary-500`}
-                                    />
-                                    {errors.account_password && (
-                                        <p className="text-xs text-red-600 mt-1">{errors.account_password}</p>
-                                    )}
-                                </div>
-
-                                {/* Role */}
-                                <div>
-                                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                                        Assigned Role <span className="text-red-500">*</span>
-                                    </label>
-                                    <select
-                                        required={data.create_account}
-                                        value={data.account_role}
-                                        onChange={(e) => setData('account_role', e.target.value)}
-                                        className="w-full px-3 py-2 text-xs rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                                    >
-                                        {availableRoles.map((r) => (
-                                            <option key={r} value={r}>{r}</option>
-                                        ))}
-                                    </select>
-                                    {errors.account_role && (
-                                        <p className="text-xs text-red-600 mt-1">{errors.account_role}</p>
-                                    )}
-                                </div>
-
-                                {/* Active Checkbox */}
-                                <div className="md:col-span-3 flex items-center pt-1">
-                                    <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={data.account_is_active}
-                                            onChange={(e) => setData('account_is_active', e.target.checked)}
-                                            className="w-4 h-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                                        />
-                                        <span>Account is Active immediately upon registration</span>
-                                    </label>
-                                </div>
-                            </div>
-                        )}
                     </div>
 
                     {/* Submit Bar */}

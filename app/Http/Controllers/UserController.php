@@ -20,7 +20,14 @@ class UserController extends Controller
 
         $filters = $request->only(['search', 'role', 'is_active', 'linked_status']);
 
-        $users = User::query()
+        $manageableUsers = User::query()
+            ->when(
+                ! $request->user()->isSuperAdmin(),
+                fn ($query) => $query->whereDoesntHave('roles', fn ($roleQuery) => $roleQuery->whereIn('name', User::ADMINISTRATOR_ROLES))
+            );
+
+        $users = $manageableUsers
+            ->clone()
             ->with(['roles:id,name', 'employee:id,user_id,employee_number,first_name,last_name,job_title'])
             ->when($filters['search'] ?? null, function ($query, $search) {
                 $query->where(function ($q) use ($search) {
@@ -47,24 +54,27 @@ class UserController extends Controller
             ->withQueryString();
 
         $currentUser = auth()->user();
-        $rolesQuery = Role::query();
-        if (! $currentUser->hasRole('Super Administrator')) {
-            $rolesQuery->where('name', '!=', 'Super Administrator');
-        }
-        $availableRoles = $rolesQuery->pluck('name');
+        $availableRoleNames = $currentUser->isSuperAdmin()
+            ? Role::pluck('name')
+            : User::MANAGEABLE_BY_ADMINISTRATOR_ROLES;
+        $creatableRoleNames = $currentUser->isSuperAdmin()
+            ? User::INDEPENDENT_ACCOUNT_ROLES
+            : ['Student', 'Applicant'];
 
         $stats = [
-            'total' => User::count(),
-            'active' => User::where('is_active', true)->count(),
-            'inactive' => User::where('is_active', false)->count(),
-            'linked' => User::has('employee')->count(),
-            'standalone' => User::doesntHave('employee')->count(),
+            'total' => $manageableUsers->clone()->count(),
+            'active' => $manageableUsers->clone()->where('is_active', true)->count(),
+            'inactive' => $manageableUsers->clone()->where('is_active', false)->count(),
+            'linked' => $manageableUsers->clone()->has('employee')->count(),
+            'standalone' => $manageableUsers->clone()->doesntHave('employee')->count(),
         ];
 
         return Inertia::render('Users/Index', [
             'users' => $users,
             'filters' => $filters,
-            'availableRoles' => $availableRoles,
+            'availableRoles' => $availableRoleNames,
+            'creatableRoles' => $creatableRoleNames,
+            'canDeleteUsers' => $request->user()->can('deleteAny', User::class),
             'stats' => $stats,
             'application_admin' => $request->routeIs('admin.users.index'),
         ]);
@@ -86,9 +96,13 @@ class UserController extends Controller
             'is_active' => ['boolean'],
         ]);
 
-        // Security check
-        if ($validated['role'] === 'Super Administrator' && ! auth()->user()->hasRole('Super Administrator')) {
-            abort(403, 'Unauthorized to assign Super Administrator role.');
+        $this->authorize('assignRoles', [new User(), $validated['role']]);
+
+        // Lower-level staff accounts must be created from an existing employee profile.
+        if (! in_array($validated['role'], User::INDEPENDENT_ACCOUNT_ROLES, true)) {
+            return back()->withErrors([
+                'role' => 'Staff login accounts must be created from the employee profile after the employee has been registered.',
+            ])->withInput();
         }
 
         $user = User::create([
@@ -118,13 +132,26 @@ class UserController extends Controller
             'is_active' => ['boolean'],
         ]);
 
-        // Super Administrator protection checks
-        if ($user->hasRole('Super Administrator') && ! auth()->user()->hasRole('Super Administrator')) {
-            abort(403, 'Unauthorized to modify a Super Administrator account.');
+        $this->authorize('assignRoles', [$user, $validated['role']]);
+
+        // A legacy unlinked staff account must be relinked from an employee
+        // profile before it can be edited into another staff identity.
+        if ($user->isStaffAccount() && ! $user->employee()->exists()) {
+            return back()->withErrors([
+                'role' => 'This legacy staff account is not linked to an employee. Link it from an employee profile before changing its role.',
+            ])->withInput();
         }
 
-        if ($validated['role'] === 'Super Administrator' && ! auth()->user()->hasRole('Super Administrator')) {
-            abort(403, 'Unauthorized to grant Super Administrator role.');
+        // Keep account identity aligned with its relationship: employee-linked
+        // accounts use staff roles; student/applicant accounts remain independent.
+        $isEmployeeLinked = $user->employee()->exists();
+        $targetRequiresEmployee = ! in_array($validated['role'], User::INDEPENDENT_ACCOUNT_ROLES, true);
+        if ($isEmployeeLinked !== $targetRequiresEmployee) {
+            return back()->withErrors([
+                'role' => $isEmployeeLinked
+                    ? 'An employee-linked account must keep a staff role.'
+                    : 'This account must be linked to an employee before it can receive this role.',
+            ])->withInput();
         }
 
         // Prevent self-deactivation
@@ -148,12 +175,25 @@ class UserController extends Controller
         return back()->with('success', "User @{$user->username} updated successfully.");
     }
 
+    public function destroy(User $user): RedirectResponse
+    {
+        $this->authorize('delete', $user);
+
+        $user->delete();
+
+        return back()->with('success', "User account @{$user->username} was deleted successfully.");
+    }
+
     /**
      * Toggle active/inactive status for a user account.
      */
     public function toggleStatus(User $user): RedirectResponse
     {
         $this->authorize('toggleStatus', $user);
+
+        if (! $user->is_active && $user->isStaffAccount() && ! $user->employee()->exists()) {
+            return back()->with('error', 'This staff account cannot be activated until it is linked to an employee.');
+        }
 
         $user->is_active = ! $user->is_active;
         $user->save();

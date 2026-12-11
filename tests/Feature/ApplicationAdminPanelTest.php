@@ -89,6 +89,39 @@ class ApplicationAdminPanelTest extends TestCase
         ])->assertRedirect(route('dashboard'));
     }
 
+    public function test_super_administrator_can_create_and_manage_administrator_accounts(): void
+    {
+        $superAdmin = $this->userWithRole('Super Administrator');
+
+        $this->actingAs($superAdmin)->post(route('admin.users.store'), [
+            'name' => 'School Administrator',
+            'username' => 'schooladmin',
+            'email' => 'schooladmin@example.com',
+            'password' => 'Password123!',
+            'password_confirmation' => 'Password123!',
+            'role' => 'Administrator',
+            'is_active' => true,
+        ])->assertSessionHas('success');
+
+        $administrator = User::where('username', 'schooladmin')->firstOrFail();
+        $this->assertTrue($administrator->hasRole('Administrator'));
+
+        $this->actingAs($superAdmin)->put(route('admin.users.update', $administrator), [
+            'name' => 'Updated School Administrator',
+            'email' => 'updated-schooladmin@example.com',
+            'role' => 'Administrator',
+            'is_active' => true,
+        ])->assertSessionHas('success');
+
+        $administrator->refresh();
+        $this->assertSame('Updated School Administrator', $administrator->name);
+
+        $this->actingAs($superAdmin)->delete(route('admin.users.destroy', $administrator))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('users', ['id' => $administrator->id]);
+    }
+
     private function userWithRole(string $roleName): User
     {
         $user = User::factory()->create();

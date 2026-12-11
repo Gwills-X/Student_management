@@ -113,6 +113,6 @@ class AuthenticationFoundationTest extends TestCase
 
         $administrator = \Spatie\Permission\Models\Role::findByName('Administrator');
         $this->assertTrue($administrator->hasPermissionTo('users.view'));
-        $this->assertFalse($administrator->hasPermissionTo('users.delete'));
+        $this->assertTrue($administrator->hasPermissionTo('users.delete'));
     }
 }

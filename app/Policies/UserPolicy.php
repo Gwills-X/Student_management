@@ -9,9 +9,18 @@ class UserPolicy
     /**
      * Intercept all checks: Super Administrator has all permissions.
      */
-    public function before(User $user, string $ability): ?bool
+    public function before(User $user, string $ability, mixed ...$arguments): ?bool
     {
         if ($user->hasRole('Super Administrator')) {
+            if (
+                $ability === 'delete'
+                && isset($arguments[0])
+                && $arguments[0] instanceof User
+                && $arguments[0]->hasRole('Super Administrator')
+            ) {
+                return false;
+            }
+
             return true;
         }
 
@@ -25,7 +34,7 @@ class UserPolicy
 
     public function view(User $user, User $model): bool
     {
-        return $user->hasPermissionTo('users.view');
+        return $user->hasPermissionTo('users.view') && $model->canBeManagedBy($user);
     }
 
     public function create(User $user): bool
@@ -35,8 +44,7 @@ class UserPolicy
 
     public function update(User $user, User $model): bool
     {
-        // Protected: Only Super Administrator can edit another Super Administrator
-        if ($model->hasRole('Super Administrator') && ! $user->hasRole('Super Administrator')) {
+        if (! $model->canBeManagedBy($user)) {
             return false;
         }
 
@@ -45,8 +53,11 @@ class UserPolicy
 
     public function delete(User $user, User $model): bool
     {
-        // Protected: Super Administrator accounts can never be deleted
         if ($model->hasRole('Super Administrator')) {
+            return false;
+        }
+
+        if (! $model->canBeManagedBy($user)) {
             return false;
         }
 
@@ -58,10 +69,14 @@ class UserPolicy
         return $user->hasPermissionTo('users.delete');
     }
 
+    public function deleteAny(User $user): bool
+    {
+        return $user->hasPermissionTo('users.delete');
+    }
+
     public function toggleStatus(User $user, User $model): bool
     {
-        // Protected: Super Administrator accounts can never be deactivated
-        if ($model->hasRole('Super Administrator')) {
+        if (! $model->canBeManagedBy($user)) {
             return false;
         }
 
@@ -75,8 +90,7 @@ class UserPolicy
 
     public function resetPassword(User $user, User $model): bool
     {
-        // Protected: Only Super Administrator can reset password of another Super Administrator
-        if ($model->hasRole('Super Administrator') && ! $user->hasRole('Super Administrator')) {
+        if (! $model->canBeManagedBy($user)) {
             return false;
         }
 
@@ -89,13 +103,11 @@ class UserPolicy
             return false;
         }
 
-        // Only Super Administrator can assign or revoke the 'Super Administrator' role
-        if ($targetRole === 'Super Administrator' && ! $user->hasRole('Super Administrator')) {
+        if (! $model->canBeManagedBy($user)) {
             return false;
         }
 
-        // Cannot modify roles of a Super Administrator unless acting user is Super Administrator
-        if ($model->hasRole('Super Administrator') && ! $user->hasRole('Super Administrator')) {
+        if ($targetRole !== null && ! $model->canAssignRole($user, $targetRole)) {
             return false;
         }
 

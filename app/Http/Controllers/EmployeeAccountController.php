@@ -22,18 +22,17 @@ class EmployeeAccountController extends Controller
             return back()->with('error', 'This employee already has an associated user account.');
         }
 
+        $allowedRoles = $request->user()->isSuperAdmin()
+            ? [...User::STAFF_ROLES, 'Administrator']
+            : User::STAFF_ROLES;
+
         $validated = $request->validate([
             'username' => ['required', 'string', 'alpha_num', 'min:3', 'max:50', 'unique:users,username'],
             'email' => ['nullable', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
-            'role' => ['required', 'string', 'exists:roles,name'],
+            'role' => ['required', 'string', 'in:' . implode(',', $allowedRoles)],
             'is_active' => ['boolean'],
         ]);
-
-        // Security: ordinary administrators cannot create a Super Administrator account
-        if ($validated['role'] === 'Super Administrator' && ! auth()->user()->hasRole('Super Administrator')) {
-            abort(403, 'Unauthorized to grant Super Administrator role.');
-        }
 
         DB::transaction(function () use ($validated, $employee, $request) {
             $user = User::create([
@@ -69,6 +68,12 @@ class EmployeeAccountController extends Controller
         ]);
 
         $userId = $validated['user_id'];
+        $linkedUser = User::findOrFail($userId);
+
+        // Student and applicant identities must never be converted into staff accounts.
+        if ($linkedUser->isSuperAdmin() || $linkedUser->isAdministrator() || $linkedUser->hasAnyRole(['Student', 'Applicant']) || $linkedUser->student()->exists() || $linkedUser->admissionApplications()->exists()) {
+            return back()->with('error', 'Administrator, student and applicant accounts cannot be linked to an employee record.');
+        }
 
         // Ensure user is not already linked to another employee
         if (Employee::where('user_id', $userId)->exists()) {
@@ -77,8 +82,6 @@ class EmployeeAccountController extends Controller
 
         $employee->user_id = $userId;
         $employee->save();
-
-        $linkedUser = User::find($userId);
 
         return back()->with('success', "Linked account @{$linkedUser->username} to employee {$employee->full_name}.");
     }
@@ -94,10 +97,19 @@ class EmployeeAccountController extends Controller
             return back()->with('error', 'This employee has no linked account to unlink.');
         }
 
-        $employee->user_id = null;
-        $employee->save();
+        DB::transaction(function () use ($employee) {
+            $user = User::whereKey($employee->user_id)->lockForUpdate()->first();
+            if ($user) {
+                // An unlinked staff account must never remain usable for login.
+                $user->is_active = false;
+                $user->save();
+            }
 
-        return back()->with('success', "Account unlinked from {$employee->full_name}. The user record was preserved.");
+            $employee->user_id = null;
+            $employee->save();
+        });
+
+        return back()->with('success', "Account unlinked from {$employee->full_name}. The preserved user account has been deactivated.");
     }
 
     /**
@@ -111,6 +123,10 @@ class EmployeeAccountController extends Controller
 
         $user = $employee->user;
         $this->authorize('toggleStatus', $user);
+
+        if (! $user->employee()->exists() || ! $user->isStaffAccount()) {
+            abort(403, 'Only a linked staff account can be activated from an employee profile.');
+        }
 
         $user->is_active = ! $user->is_active;
         $user->save();

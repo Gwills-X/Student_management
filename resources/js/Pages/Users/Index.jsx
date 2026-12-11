@@ -17,6 +17,7 @@ import {
     Search,
     Shield,
     ShieldAlert,
+    Trash2,
     User,
     UserCheck,
     UserCog,
@@ -30,6 +31,8 @@ export default function Index({
     users,
     filters = {},
     availableRoles = [],
+    creatableRoles = [],
+    canDeleteUsers = false,
     stats = {},
     application_admin = false,
 }) {
@@ -67,7 +70,7 @@ export default function Index({
         email: '',
         password: '',
         password_confirmation: '',
-        role: availableRoles.length > 0 ? availableRoles[0] : '',
+        role: creatableRoles.length > 0 ? creatableRoles[0] : '',
         is_active: true,
     });
 
@@ -165,6 +168,21 @@ export default function Index({
             },
             { preserveState: true, replace: true }
         );
+    }
+
+    function triggerDelete(u) {
+        setConfirmModal({
+            isOpen: true,
+            title: 'Delete User Account',
+            message: `Are you sure you want to permanently delete account @${u.username}? This action cannot be undone.`,
+            confirmText: 'Delete',
+            isDanger: true,
+            onConfirm: () => {
+                router.delete(`${accountPath}/${u.id}`, {
+                    onFinish: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+                });
+            },
+        });
     }
 
     function handleReset() {
@@ -429,6 +447,17 @@ export default function Index({
                                                                 {u.is_active ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5 text-emerald-600" />}
                                                             </button>
                                                         )}
+
+                                                        {canDeleteUsers && !isSuperAdmin && !isCurrentSelf && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => triggerDelete(u)}
+                                                                className="p-1.5 rounded-lg text-gray-500 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                                                title="Delete User Account"
+                                                            >
+                                                                <Trash2 className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 </td>
                                             </tr>
@@ -531,7 +560,7 @@ export default function Index({
                                     onChange={(e) => createForm.setData('role', e.target.value)}
                                     className="w-full py-2 px-3 rounded-xl border border-gray-300 text-xs focus:ring-2 focus:ring-primary-500"
                                 >
-                                    {availableRoles.map((r) => (
+                                    {creatableRoles.map((r) => (
                                         <option key={r} value={r}>{r}</option>
                                     ))}
                                 </select>

@@ -42,12 +42,6 @@ class StoreEmployeeRequest extends FormRequest
             'qualifications' => ['nullable', 'string'],
             'additional_notes' => ['nullable', 'string'],
 
-            // Optional Immediate User Account Creation
-            'create_account' => ['nullable', 'boolean'],
-            'account_username' => ['required_if:create_account,true', 'nullable', 'string', 'alpha_num', 'min:3', 'max:50', 'unique:users,username'],
-            'account_password' => ['required_if:create_account,true', 'nullable', 'string', 'min:8'],
-            'account_role' => ['required_if:create_account,true', 'nullable', 'string', 'exists:roles,name'],
-            'account_is_active' => ['nullable', 'boolean'],
         ];
     }
 }

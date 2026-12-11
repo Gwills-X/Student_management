@@ -11,6 +11,38 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
+    /** Roles that represent lower-level school staff and require an employee record. */
+    public const STAFF_ROLES = [
+        'Principal',
+        'Registrar',
+        'Teacher',
+        'Form Master',
+        'Assistant Form Master',
+    ];
+
+    /** Roles that are intentionally allowed without an employee record. */
+    public const INDEPENDENT_ACCOUNT_ROLES = [
+        'Super Administrator',
+        'Administrator',
+        'Student',
+        'Applicant',
+    ];
+
+    public const ADMINISTRATOR_ROLES = [
+        'Super Administrator',
+        'Administrator',
+    ];
+
+    public const MANAGEABLE_BY_ADMINISTRATOR_ROLES = [
+        'Principal',
+        'Registrar',
+        'Teacher',
+        'Form Master',
+        'Assistant Form Master',
+        'Student',
+        'Applicant',
+    ];
+
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasFactory, Notifiable, HasRoles;
 
@@ -69,5 +101,48 @@ class User extends Authenticatable
     public function isSuperAdmin(): bool
     {
         return $this->hasRole('Super Administrator');
+    }
+
+    public function isAdministrator(): bool
+    {
+        return $this->hasRole('Administrator');
+    }
+
+    /** Determine whether this account can be managed by the acting user. */
+    public function canBeManagedBy(User $actor): bool
+    {
+        if ($actor->isSuperAdmin()) {
+            return true;
+        }
+
+        if (! $actor->isAdministrator()) {
+            return false;
+        }
+
+        return ! $this->hasAnyRole(self::ADMINISTRATOR_ROLES);
+    }
+
+    /** Determine whether the acting user may assign the requested role. */
+    public function canAssignRole(User $actor, string $role): bool
+    {
+        if ($actor->isSuperAdmin()) {
+            return true;
+        }
+
+        if (! $actor->isAdministrator()) {
+            return false;
+        }
+
+        return in_array($role, self::MANAGEABLE_BY_ADMINISTRATOR_ROLES, true);
+    }
+
+    /** Determine whether this account has a staff role. */
+    public function isStaffAccount(): bool
+    {
+        // Treat every assigned role as staff unless it is explicitly an
+        // independent account role. This also protects newly-created roles.
+        return $this->roles()
+            ->whereNotIn('name', self::INDEPENDENT_ACCOUNT_ROLES)
+            ->exists();
     }
 }

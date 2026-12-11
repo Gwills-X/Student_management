@@ -107,7 +107,7 @@ return [
 
     'cache_rebuild' => [
         'config' => ['command' => 'config:cache', 'label' => 'Configuration cache'],
-        'route'  => ['command' => 'route:cache', 'label' => 'Route cache (fails if routes use closures)'],
+        'route'  => ['command' => 'route:cache', 'label' => 'Route cache'],
         'view'   => ['command' => 'view:cache', 'label' => 'Compiled views'],
     ],
 

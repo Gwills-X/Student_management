@@ -15,6 +15,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Role;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -165,6 +166,8 @@ class AdmissionController extends Controller
             'password' => Hash::make($validated['password']),
             'is_active' => true,
         ]);
+        Role::firstOrCreate(['name' => 'Applicant', 'guard_name' => 'web']);
+        $user->assignRole('Applicant');
 
         return back()->with('success', "Applicant account @{$user->username} created successfully.");
     }

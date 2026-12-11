@@ -77,7 +77,8 @@ class AdmissionConverter
                 'changed_at' => now(),
             ]);
 
-            $applicant->assignRole('Student');
+            // Replace the temporary Applicant role after successful conversion.
+            $applicant->syncRoles(['Student']);
 
             $application->update([
                 'converted_student_id' => $student->id,

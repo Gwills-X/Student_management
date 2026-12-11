@@ -136,7 +136,7 @@ class Stage2EmployeeManagementTest extends TestCase
         $response->assertRedirect(route('employees.show', $employee));
     }
 
-    public function test_administrator_can_register_employee_with_user_account(): void
+    public function test_employee_registration_never_creates_a_login_account(): void
     {
         $admin = $this->createAdmin();
         $category = EmployeeCategory::where('name', 'Teaching Staff')->first();
@@ -151,27 +151,19 @@ class Stage2EmployeeManagementTest extends TestCase
             'employment_type' => 'Full-time',
             'date_employed' => '2024-09-01',
             'employment_status' => 'Active',
+            // Attempts to bypass the new two-step workflow must be ignored.
             'create_account' => true,
             'account_username' => 'eeze',
             'account_password' => 'SecurePass123!',
             'account_role' => 'Teacher',
-            'account_is_active' => true,
         ];
 
         $response = $this->actingAs($admin)->post(route('employees.store'), $employeeData);
+        $response->assertRedirect();
 
-        $this->assertDatabaseHas('users', [
-            'username' => 'eeze',
-            'is_active' => true,
-        ]);
-
-        $user = User::where('username', 'eeze')->first();
-        $this->assertTrue($user->hasRole('Teacher'));
-
-        $this->assertDatabaseHas('employees', [
-            'first_name' => 'Emeka',
-            'user_id' => $user->id,
-        ]);
+        $employee = Employee::where('first_name', 'Emeka')->firstOrFail();
+        $this->assertNull($employee->user_id);
+        $this->assertDatabaseMissing('users', ['username' => 'eeze']);
     }
 
     public function test_can_create_user_account_for_existing_employee(): void
@@ -198,7 +190,7 @@ class Stage2EmployeeManagementTest extends TestCase
             'username' => 'abello',
             'password' => 'Password123!',
             'password_confirmation' => 'Password123!',
-            'role' => 'Administrator',
+            'role' => 'Teacher',
             'is_active' => true,
         ]);
 
@@ -207,7 +199,7 @@ class Stage2EmployeeManagementTest extends TestCase
         $employee->refresh();
         $this->assertNotNull($employee->user_id);
         $this->assertEquals('abello', $employee->user->username);
-        $this->assertTrue($employee->user->hasRole('Administrator'));
+        $this->assertTrue($employee->user->hasRole('Teacher'));
     }
 
     public function test_can_link_and_unlink_existing_standalone_user_to_employee(): void
@@ -247,8 +239,9 @@ class Stage2EmployeeManagementTest extends TestCase
 
         $employee->refresh();
         $this->assertNull($employee->user_id);
-        // The standalone user must still exist!
-        $this->assertDatabaseHas('users', ['id' => $standaloneUser->id]);
+        // Preserve the account, but disable it so an unlinked staff identity
+        // cannot continue signing in outside the employee workflow.
+        $this->assertDatabaseHas('users', ['id' => $standaloneUser->id, 'is_active' => false]);
     }
 
     public function test_deactivating_user_account_does_not_delete_employee(): void
@@ -257,6 +250,7 @@ class Stage2EmployeeManagementTest extends TestCase
         $category = EmployeeCategory::first();
 
         $user = User::factory()->create(['username' => 'staff_active', 'is_active' => true]);
+        $user->assignRole('Teacher');
         $employee = Employee::create([
             'employee_number' => EmployeeNumberGenerator::generate(),
             'user_id' => $user->id,
@@ -389,13 +383,56 @@ class Stage2EmployeeManagementTest extends TestCase
     public function test_administrator_can_manage_user_accounts(): void
     {
         $admin = $this->createAdmin();
+        $category = EmployeeCategory::where('name', 'Teaching Staff')->firstOrFail();
 
         // 1. View User directory
         $this->actingAs($admin)->get(route('users.index'))->assertOk();
 
-        // 2. Create standalone user
+        // 2. Create and manage a permitted independent account
         $this->actingAs($admin)->post(route('users.store'), [
-            'name' => 'Lab Technician',
+            'name' => 'Independent Student',
+            'username' => 'independentstudent',
+            'email' => 'student@greenwood.edu',
+            'password' => 'SecurePass123!',
+            'password_confirmation' => 'SecurePass123!',
+            'role' => 'Student',
+            'is_active' => true,
+        ])->assertSessionHas('success');
+
+        $independentUser = User::where('username', 'independentstudent')->firstOrFail();
+        $this->assertTrue($independentUser->hasRole('Student'));
+
+        $this->actingAs($admin)->put(route('users.update', $independentUser), [
+            'name' => 'Independent Applicant',
+            'email' => 'applicant@greenwood.edu',
+            'role' => 'Applicant',
+            'is_active' => true,
+        ])->assertSessionHas('success');
+
+        $independentUser->refresh();
+        $this->assertTrue($independentUser->hasRole('Applicant'));
+
+        // 3. Register the employee before creating their login account
+        $this->actingAs($admin)->post(route('employees.store'), [
+            'first_name' => 'Lab',
+            'last_name' => 'Technician',
+            'phone_number' => '08012345678',
+            'residential_address' => 'School Laboratory',
+            'employee_category_id' => $category->id,
+            'job_title' => 'Lab Technician',
+            'employment_type' => 'Full-time',
+            'date_employed' => '2025-01-15',
+            'employment_status' => 'Active',
+        ])->assertRedirect();
+
+        $employee = Employee::where('first_name', 'Lab')
+            ->where('last_name', 'Technician')
+            ->firstOrFail();
+
+        $this->assertNull($employee->user_id);
+
+        // 4. Create the Teacher account from the employee profile
+        $this->actingAs($admin)->post(route('employees.account.store', $employee), [
             'username' => 'labtech01',
             'email' => 'labtech@greenwood.edu',
             'password' => 'SecurePass123!',
@@ -406,9 +443,19 @@ class Stage2EmployeeManagementTest extends TestCase
 
         $newUser = User::where('username', 'labtech01')->first();
         $this->assertNotNull($newUser);
+        $this->assertEquals($newUser->id, $employee->fresh()->user_id);
         $this->assertTrue($newUser->hasRole('Teacher'));
 
-        // 3. Update user role and name
+        // 5. Verify that the linked Teacher can authenticate
+        auth()->logout();
+        $this->post(route('login.attempt'), [
+            'username' => 'labtech01',
+            'password' => 'SecurePass123!',
+        ])->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($newUser);
+
+        // 6. Update user role and name
+        auth()->logout();
         $this->actingAs($admin)->put(route('users.update', $newUser), [
             'name' => 'Senior Lab Technician',
             'role' => 'Assistant Form Master',
@@ -419,14 +466,14 @@ class Stage2EmployeeManagementTest extends TestCase
         $this->assertEquals('Senior Lab Technician', $newUser->name);
         $this->assertTrue($newUser->hasRole('Assistant Form Master'));
 
-        // 4. Toggle active status
+        // 7. Toggle active status
         $this->actingAs($admin)->patch(route('users.toggle-status', $newUser))
             ->assertSessionHas('success');
 
         $newUser->refresh();
         $this->assertFalse((bool) $newUser->is_active);
 
-        // 5. Reset password
+        // 8. Reset password
         $this->actingAs($admin)->post(route('users.reset-password', $newUser), [
             'password' => 'NewSecretPassword999!',
             'password_confirmation' => 'NewSecretPassword999!',
@@ -434,5 +481,41 @@ class Stage2EmployeeManagementTest extends TestCase
 
         $newUser->refresh();
         $this->assertTrue(Hash::check('NewSecretPassword999!', $newUser->password));
+    }
+
+    public function test_administrator_cannot_manage_administrator_or_super_administrator_accounts(): void
+    {
+        $admin = $this->createAdmin();
+        $otherAdmin = $this->createAdmin();
+        $superAdmin = $this->createSuperAdmin();
+
+        $this->actingAs($admin)->post(route('users.store'), [
+            'name' => 'Unauthorized Administrator',
+            'username' => 'unauthorizedadmin',
+            'password' => 'Password123!',
+            'password_confirmation' => 'Password123!',
+            'role' => 'Administrator',
+            'is_active' => true,
+        ])->assertForbidden();
+
+        $lowerLevelUser = User::factory()->create(['username' => 'lowerlevelteacher']);
+        $lowerLevelUser->assignRole('Teacher');
+
+        $this->actingAs($admin)->put(route('users.update', $lowerLevelUser), [
+            'name' => 'Escalated Teacher',
+            'role' => 'Administrator',
+            'is_active' => true,
+        ])->assertForbidden();
+
+        foreach ([$otherAdmin, $superAdmin] as $protectedUser) {
+            $this->actingAs($admin)->put(route('users.update', $protectedUser), [
+                'name' => 'Unauthorized Change',
+                'role' => 'Teacher',
+                'is_active' => true,
+            ])->assertForbidden();
+
+            $this->actingAs($admin)->delete(route('users.destroy', $protectedUser))
+                ->assertForbidden();
+        }
     }
 }

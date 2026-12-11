@@ -172,7 +172,7 @@ Route::redirect('/', '/dashboard');
 
 // ── Application Admin Panel ───────────────────────────────────────
 // The general admin panel is Super Administrator-only. Maintenance
-// operations remain behind their additional configuration and re-auth gates.
+// operations remain behind their additional configuration and re-auth gates. thank you
 Route::middleware(['auth', EnsureSuperAdmin::class])
     ->prefix('admin')
     ->name('admin.')

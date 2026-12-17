@@ -2,9 +2,14 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { useForm, router } from '@inertiajs/react';
 import { useState } from 'react';
 
-export default function Show({ application, statuses = [] }) {
+export default function Show({ application, statuses = [], sessions = [], classes = [] }) {
     const [statusRemarks, setStatusRemarks] = useState('');
     const [targetStatus, setTargetStatus] = useState(application.status);
+    const [admissionModalOpen, setAdmissionModalOpen] = useState(false);
+    const admissionForm = useForm({
+        academic_session_id: application.academic_session_id || application.academic_session?.id || sessions.find((session) => session.is_current)?.id || '',
+        class_id: classes[0]?.id || '',
+    });
     const assessment = useForm({ assessment_type: '', assessment_date: new Date().toISOString().slice(0, 10), score: '', maximum_score: '', outcome: '', remarks: '', status: 'Completed' });
     const document = useForm({ title: '', document_type: 'Birth Certificate', document_file: null });
     const field = 'w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm';
@@ -24,10 +29,11 @@ export default function Show({ application, statuses = [] }) {
         document.post(`/admissions/applications/${application.id}/documents`);
     }
 
-    function convert() {
-        if (window.confirm('Convert this approved applicant into a permanent student?')) {
-            router.post(`/admissions/applications/${application.id}/convert`);
-        }
+    function submitAdmission(e) {
+        e.preventDefault();
+        admissionForm.post(`/admissions/applications/${application.id}/convert`, {
+            onSuccess: () => setAdmissionModalOpen(false),
+        });
     }
 
     return (
@@ -105,7 +111,7 @@ export default function Show({ application, statuses = [] }) {
                                 <button className="w-full px-4 py-2.5 rounded-xl bg-primary-600 text-white text-sm font-semibold">Change Status</button>
                             </form>
                             {application.status === 'Approved' && !application.converted_at && (
-                                <button onClick={convert} className="mt-3 w-full px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">Convert to Student</button>
+                                <button onClick={() => setAdmissionModalOpen(true)} className="mt-3 w-full px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">Admit Student</button>
                             )}
                             {application.converted_at && <p className="mt-3 text-sm font-semibold text-emerald-700">Converted as permanent student</p>}
                         </section>
@@ -124,6 +130,40 @@ export default function Show({ application, statuses = [] }) {
                         </section>
                     </aside>
                 </div>
+                {admissionModalOpen && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                        <div className="absolute inset-0 bg-gray-900/50" onClick={() => setAdmissionModalOpen(false)} />
+                        <form onSubmit={submitAdmission} className="relative bg-white rounded-2xl p-6 w-full max-w-lg space-y-4">
+                            <h2 className="text-lg font-bold">Confirm Student Admission</h2>
+                            <div className="rounded-xl border border-gray-200 p-4 text-sm space-y-1">
+                                <p><span className="text-gray-500">Student:</span> <b>{application.first_name} {application.middle_name} {application.last_name}</b></p>
+                                <p><span className="text-gray-500">Application:</span> <b>{application.application_number}</b></p>
+                                <p><span className="text-gray-500">Applied-for level:</span> <b>{application.class_level?.name}</b></p>
+                            </div>
+                            <div>
+                                <label className="block text-sm font-semibold mb-1">Academic session</label>
+                                <select value={admissionForm.data.academic_session_id} onChange={(e) => admissionForm.setData('academic_session_id', e.target.value)} className={field}>
+                                    {sessions.map((session) => <option key={session.id} value={session.id}>{session.name}</option>)}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-sm font-semibold mb-1">Actual class</label>
+                                <select value={admissionForm.data.class_id} onChange={(e) => admissionForm.setData('class_id', e.target.value)} className={field}>
+                                    {classes.filter((item) => String(item.academic_session_id) === String(admissionForm.data.academic_session_id)).map((item) => (
+                                        <option key={item.id} value={item.id}>{item.name}{item.arm ? ` (${item.arm})` : ''}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            {Object.entries(admissionForm.errors).map(([key, error]) => <p key={key} className="text-sm text-red-600">{error}</p>)}
+                            <div className="flex justify-end gap-2">
+                                <button type="button" onClick={() => setAdmissionModalOpen(false)} className="px-4 py-2 border border-gray-300 rounded-xl">Cancel</button>
+                                <button disabled={admissionForm.processing} className="px-4 py-2 bg-emerald-600 text-white rounded-xl font-semibold">
+                                    {admissionForm.processing ? 'Admitting...' : 'Confirm Admission'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                )}
             </div>
         </AuthenticatedLayout>
     );

@@ -17,6 +17,7 @@ class Employee extends Model
     protected $fillable = [
         'employee_number',
         'user_id',
+        'employment_application_id',
         'first_name',
         'middle_name',
         'last_name',
@@ -66,6 +67,11 @@ class Employee extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(EmployeeDocument::class);
+    }
+
+    public function employmentApplication(): BelongsTo
+    {
+        return $this->belongsTo(EmploymentApplication::class, 'employment_application_id');
     }
 
     public function fullName(): Attribute

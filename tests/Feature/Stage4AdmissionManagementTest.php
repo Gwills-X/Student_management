@@ -7,6 +7,7 @@ use App\Models\AdmissionApplication;
 use App\Models\ClassLevel;
 use App\Models\EducationStage;
 use App\Models\Student;
+use App\Models\SchoolClass;
 use App\Models\User;
 use Database\Seeders\AcademicStructureSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -56,6 +57,17 @@ class Stage4AdmissionManagementTest extends TestCase
             'first_name' => 'Test',
             'last_name' => 'Applicant',
         ];
+    }
+
+    private function createActiveClass(AdmissionApplication $application): SchoolClass
+    {
+        return SchoolClass::create([
+            'academic_session_id' => $application->academic_session_id,
+            'class_level_id' => $application->class_level_id,
+            'arm' => null,
+            'name' => $application->classLevel->name,
+            'is_active' => true,
+        ]);
     }
 
     public function test_registrar_can_create_applicant_without_email(): void
@@ -152,6 +164,7 @@ class Stage4AdmissionManagementTest extends TestCase
             'status' => 'Approved',
             'remarks' => 'Applicant meets requirements',
         ]);
+        $this->createActiveClass($application);
         $this->actingAs($registrar)->post("/admissions/applications/{$application->id}/convert")
             ->assertSessionHas('success');
 
@@ -192,6 +205,7 @@ class Stage4AdmissionManagementTest extends TestCase
 
         $this->actingAs($registrar)->patch("/admissions/applications/{$application->id}/status", ['status' => 'Under Review']);
         $this->actingAs($registrar)->patch("/admissions/applications/{$application->id}/status", ['status' => 'Approved']);
+        $this->createActiveClass($application);
         $this->actingAs($registrar)->post("/admissions/applications/{$application->id}/convert");
         $this->actingAs($registrar)->post("/admissions/applications/{$application->id}/convert")
             ->assertSessionHasErrors(['conversion']);

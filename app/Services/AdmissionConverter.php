@@ -5,14 +5,18 @@ namespace App\Services;
 use App\Models\AdmissionApplication;
 use App\Models\Student;
 use App\Models\StudentStatusHistory;
+use App\Models\SchoolClass;
+use App\Services\StudentEnrolmentService;
+use App\Services\TemporaryCredentialGenerator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use RuntimeException;
 
 class AdmissionConverter
 {
-    public static function convert(AdmissionApplication $application, $staff): Student
+    public static function convert(AdmissionApplication $application, $staff, ?array $placement = null): Student
     {
-        return DB::transaction(function () use ($application, $staff) {
+        return DB::transaction(function () use ($application, $staff, $placement) {
             $application = AdmissionApplication::whereKey($application->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -35,8 +39,45 @@ class AdmissionConverter
                 throw new RuntimeException('The applicant account is unavailable.');
             }
 
+            $sessionId = (int) ($placement['academic_session_id'] ?? $application->academic_session_id);
+            $classId = (int) ($placement['class_id'] ?? 0);
+            $class = SchoolClass::whereKey($classId)
+                ->where('academic_session_id', $sessionId)
+                ->where('is_active', true)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $class) {
+                $class = SchoolClass::where('academic_session_id', $sessionId)
+                    ->where('class_level_id', $application->class_level_id)
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->first();
+            }
+
+            if (! $class) {
+                throw new RuntimeException('A valid active class is required to admit this applicant.');
+            }
+
+            $admissionNumber = AdmissionNumberGenerator::admissionNumber();
+            $generatedPassword = null;
+
+            if (! $applicant->has_login_credentials) {
+                $generatedPassword = TemporaryCredentialGenerator::password();
+                $applicant->update([
+                    'username' => TemporaryCredentialGenerator::studentUsername($admissionNumber),
+                    'password' => Hash::make($generatedPassword),
+                    'is_active' => true,
+                    'has_login_credentials' => true,
+                    'must_change_password' => true,
+                    'password_changed_at' => null,
+                ]);
+            }
+
+            $applicant->syncRoles(['Student']);
+
             $student = Student::create([
-                'admission_number' => AdmissionNumberGenerator::admissionNumber(),
+                'admission_number' => $admissionNumber,
                 'user_id' => $applicant->id,
                 'academic_session_id' => $application->academic_session_id,
                 'education_stage_id' => $application->education_stage_id,
@@ -65,6 +106,14 @@ class AdmissionConverter
                 'created_by' => $staff->id,
             ]);
 
+            app(StudentEnrolmentService::class)->enrol($student, [
+                'academic_session_id' => $sessionId,
+                'class_id' => $class->id,
+                'enrolment_date' => now()->toDateString(),
+                'remarks' => "Initial enrolment from admission application {$application->application_number}.",
+                'enrolled_by' => $staff->id,
+            ]);
+
             // Stage 5 rule: admission conversion and class enrolment are kept
             // logically distinct. The initial actual-class placement is created
             // through StudentEnrolmentService by authorised personnel, not here.
@@ -77,15 +126,17 @@ class AdmissionConverter
                 'changed_at' => now(),
             ]);
 
-            // Replace the temporary Applicant role after successful conversion.
-            $applicant->syncRoles(['Student']);
-
             $application->update([
                 'converted_student_id' => $student->id,
                 'converted_at' => now(),
                 'converted_by' => $staff->id,
                 'updated_by' => $staff->id,
             ]);
+
+            if ($generatedPassword) {
+                $student->setAttribute('temporary_password', $generatedPassword);
+                $student->setAttribute('generated_username', $applicant->username);
+            }
 
             return $student;
         });

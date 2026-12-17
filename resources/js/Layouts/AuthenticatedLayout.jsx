@@ -22,6 +22,7 @@ import {
     Users,
     UserCheck,
     ServerCog,
+    Briefcase,
     Wrench,
     X,
 } from 'lucide-react';
@@ -99,6 +100,13 @@ export default function AuthenticatedLayout({
                     icon: Users,
                     active: currentUrl.startsWith('/employees'),
                     permissions: ['employees.view'],
+                },
+                {
+                    label: 'Employment Applications',
+                    href: '/employment-applications',
+                    icon: Briefcase,
+                    active: currentUrl.startsWith('/employment-applications'),
+                    permissions: ['employment_applications.view'],
                 },
                 {
                     label: 'User Accounts',

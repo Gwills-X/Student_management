@@ -36,6 +36,10 @@ class RolesAndPermissionsSeeder extends Seeder
             'employees.edit',
             'employees.status',
             'employees.documents',
+            'employment_applications.view',
+            'employment_applications.create',
+            'employment_applications.edit',
+            'employment_applications.convert',
             'employees.delete',
 
             // Stage 3: Academic Structure & Configuration
@@ -138,6 +142,10 @@ class RolesAndPermissionsSeeder extends Seeder
             'employees.edit',
             'employees.status',
             'employees.documents',
+            'employment_applications.view',
+            'employment_applications.create',
+            'employment_applications.edit',
+            'employment_applications.convert',
 
             // Academic structure
             'academic.view',
@@ -196,6 +204,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'settings.view',
             'employees.view',
             'employees.documents',
+            'employment_applications.view',
             'academic.view',
             'sessions.view',
             'terms.view',

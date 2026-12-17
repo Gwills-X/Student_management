@@ -244,6 +244,36 @@ class Stage2EmployeeManagementTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $standaloneUser->id, 'is_active' => false]);
     }
 
+    public function test_existing_staff_user_can_be_linked_from_user_administration(): void
+    {
+        $admin = $this->createAdmin();
+        $category = EmployeeCategory::first();
+        $staffUser = User::factory()->create([
+            'username' => 'existing_teacher',
+            'is_active' => true,
+        ]);
+        $staffUser->assignRole('Teacher');
+
+        $employee = Employee::create([
+            'employee_number' => EmployeeNumberGenerator::generate(),
+            'first_name' => 'Existing',
+            'last_name' => 'Teacher',
+            'phone_number' => '08012340000',
+            'residential_address' => 'School Road',
+            'employee_category_id' => $category->id,
+            'job_title' => 'Mathematics Teacher',
+            'employment_type' => 'Full-time',
+            'date_employed' => '2025-01-01',
+            'employment_status' => 'Active',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('users.employee.link', $staffUser), ['employee_id' => $employee->id])
+            ->assertSessionHas('success');
+
+        $this->assertEquals($staffUser->id, $employee->fresh()->user_id);
+    }
+
     public function test_deactivating_user_account_does_not_delete_employee(): void
     {
         $admin = $this->createAdmin();

@@ -62,6 +62,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Subject::class, SubjectPolicy::class);
         Gate::policy(AdmissionApplication::class, AdmissionApplicationPolicy::class);
         Gate::policy(Student::class, StudentPolicy::class);
+        Gate::policy(\App\Models\EmploymentApplication::class, \App\Policies\EmploymentApplicationPolicy::class);
 
         // Super Administrator bypass for all gate checks
         Gate::before(function ($user, $ability) {

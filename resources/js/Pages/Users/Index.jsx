@@ -34,6 +34,7 @@ export default function Index({
     creatableRoles = [],
     canDeleteUsers = false,
     stats = {},
+    eligibleUnlinkedEmployees = [],
     application_admin = false,
 }) {
     const { auth } = usePage().props;
@@ -46,11 +47,13 @@ export default function Index({
     const [role, setRole] = useState(filters.role || '');
     const [isActive, setIsActive] = useState(filters.is_active || '');
     const [linkedStatus, setLinkedStatus] = useState(filters.linked_status || '');
+    const [tab, setTab] = useState(filters.tab || 'all');
 
     // Modals
     const [createModalOpen, setCreateModalOpen] = useState(false);
     const [editModalOpen, setEditModalOpen] = useState(false);
     const [resetPasswordModalOpen, setResetPasswordModalOpen] = useState(false);
+    const [linkEmployeeModalOpen, setLinkEmployeeModalOpen] = useState(false);
     const [selectedUser, setSelectedUser] = useState(null);
 
     // Confirmation Modal
@@ -120,10 +123,51 @@ export default function Index({
         password_confirmation: '',
     });
 
+    const linkEmployeeForm = useForm({
+        employee_id: eligibleUnlinkedEmployees.length > 0 ? eligibleUnlinkedEmployees[0].id : '',
+    });
+
     function openResetPasswordModal(u) {
         setSelectedUser(u);
         resetPasswordForm.reset();
         setResetPasswordModalOpen(true);
+    }
+
+    function openLinkEmployeeModal(u) {
+        setSelectedUser(u);
+        linkEmployeeForm.setData(
+            'employee_id',
+            eligibleUnlinkedEmployees.length > 0 ? eligibleUnlinkedEmployees[0].id : ''
+        );
+        setLinkEmployeeModalOpen(true);
+    }
+
+    function handleLinkEmployeeSubmit(e) {
+        e.preventDefault();
+        linkEmployeeForm.post(`${accountPath}/${selectedUser.id}/employee/link`, {
+            onSuccess: () => {
+                setLinkEmployeeModalOpen(false);
+                setSelectedUser(null);
+                linkEmployeeForm.reset();
+            },
+        });
+    }
+
+    function getEmploymentStatus(u) {
+        const roleNames = u.roles?.map((role) => role.name) || [];
+        const independentRoles = ['Super Administrator', 'Administrator', 'Student', 'Applicant'];
+        if (roleNames.some((role) => independentRoles.includes(role))) {
+            return 'not-applicable';
+        }
+        if (u.employee) {
+            return 'linked';
+        }
+        if (roleNames.some((role) =>
+            ['Principal', 'Registrar', 'Teacher', 'Form Master', 'Assistant Form Master'].includes(role)
+        )) {
+            return 'not-linked';
+        }
+        return 'not-applicable';
     }
 
     function handleResetPasswordSubmit(e) {
@@ -165,6 +209,7 @@ export default function Index({
                 role: role || undefined,
                 is_active: isActive || undefined,
                 linked_status: linkedStatus || undefined,
+                tab: tab !== 'all' ? tab : undefined,
             },
             { preserveState: true, replace: true }
         );
@@ -190,6 +235,7 @@ export default function Index({
         setRole('');
         setIsActive('');
         setLinkedStatus('');
+        setTab('all');
         router.get(accountPath, {}, { replace: true });
     }
 
@@ -217,6 +263,29 @@ export default function Index({
                         <Plus className="w-4 h-4" />
                         <span>Create User Account</span>
                     </button>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                    {[
+                        ['all', 'All People'],
+                        ['employment_applicants', 'Employment Applicants'],
+                        ['employees', 'Employees'],
+                        ['admission_applicants', 'Admission Applicants'],
+                        ['students', 'Students'],
+                        ['no_login', 'Accounts Without Login'],
+                    ].map(([value, label]) => (
+                        <button
+                            key={value}
+                            type="button"
+                            onClick={() => {
+                                setTab(value);
+                                router.get(accountPath, { ...filters, tab: value === 'all' ? undefined : value }, { preserveState: true, replace: true });
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${tab === value ? 'bg-primary-600 text-white border-primary-600' : 'bg-white text-gray-600 border-gray-200'}`}
+                        >
+                            {label}
+                        </button>
+                    ))}
                 </div>
 
                 {/* Stats */}
@@ -338,6 +407,7 @@ export default function Index({
                                         <th className="py-3 px-4">Email Address</th>
                                         <th className="py-3 px-4">Assigned Role(s)</th>
                                         <th className="py-3 px-4">Linked Employee</th>
+                                        <th className="py-3 px-4">Employment Status</th>
                                         <th className="py-3 px-4">Status</th>
                                         <th className="py-3 px-4 text-right">Actions</th>
                                     </tr>
@@ -346,6 +416,7 @@ export default function Index({
                                     {users.data.map((u) => {
                                         const isSuperAdmin = u.roles?.some((r) => r.name === 'Super Administrator');
                                         const isCurrentSelf = currentUser.id === u.id;
+                                        const employmentStatus = getEmploymentStatus(u);
 
                                         return (
                                             <tr key={u.id} className="hover:bg-gray-50/80 transition-colors">
@@ -357,7 +428,7 @@ export default function Index({
                                                         </div>
                                                         <div>
                                                             <div className="flex items-center gap-1.5">
-                                                                <span className="font-bold text-gray-900">{u.name}</span>
+                                                                <Link href={`/users/${u.id}`} className="font-bold text-gray-900 hover:text-primary-700 hover:underline">{u.name}</Link>
                                                                 {isCurrentSelf && (
                                                                     <span className="text-[10px] bg-blue-100 text-blue-800 px-1.5 py-0.2 rounded font-semibold">You</span>
                                                                 )}
@@ -396,10 +467,30 @@ export default function Index({
                                                                 {u.employee.first_name} {u.employee.last_name}
                                                             </Link>
                                                             <p className="font-mono text-[11px] text-gray-400">{u.employee.employee_number}</p>
+                                                            {u.employee.job_title && (
+                                                                <p className="text-[11px] text-gray-500">{u.employee.job_title}</p>
+                                                            )}
                                                         </div>
                                                     ) : (
                                                         <span className="px-2 py-0.5 rounded text-[11px] bg-gray-100 text-gray-500 font-medium">
                                                             Standalone
+                                                        </span>
+                                                    )}
+                                                </td>
+
+                                                {/* Employment Status */}
+                                                <td className="py-3 px-4">
+                                                    {employmentStatus === 'linked' ? (
+                                                        <span className="px-2 py-0.5 rounded-full text-[11px] bg-blue-50 text-blue-700 border border-blue-200 font-medium">
+                                                            Linked to Employee
+                                                        </span>
+                                                    ) : employmentStatus === 'not-linked' ? (
+                                                        <span className="px-2 py-0.5 rounded-full text-[11px] bg-amber-50 text-amber-700 border border-amber-200 font-medium">
+                                                            Not Linked
+                                                        </span>
+                                                    ) : (
+                                                        <span className="px-2 py-0.5 rounded-full text-[11px] bg-gray-100 text-gray-500 border border-gray-200 font-medium">
+                                                            Not Applicable
                                                         </span>
                                                     )}
                                                 </td>
@@ -412,6 +503,16 @@ export default function Index({
                                                 {/* Actions */}
                                                 <td className="py-3 px-4 text-right">
                                                     <div className="inline-flex items-center gap-1">
+                                                        {employmentStatus === 'not-linked' && eligibleUnlinkedEmployees.length > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openLinkEmployeeModal(u)}
+                                                                className="p-1.5 rounded-lg text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                                                                title="Link Employee"
+                                                            >
+                                                                <UserCheck className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        )}
                                                         {/* Edit User */}
                                                         <button
                                                             type="button"
@@ -648,6 +749,42 @@ export default function Index({
                                 </select>
                             </div>
 
+                            {selectedUser.employee ? (
+                                <div className="rounded-xl border border-blue-200 bg-blue-50 p-3">
+                                    <p className="font-bold text-blue-800">Linked Employee</p>
+                                    <Link
+                                        href={`/employees/${selectedUser.employee.id}`}
+                                        className="text-primary-700 font-semibold hover:underline"
+                                    >
+                                        {selectedUser.employee.first_name} {selectedUser.employee.last_name}
+                                    </Link>
+                                    <p className="text-[11px] text-gray-600 font-mono">{selectedUser.employee.employee_number}</p>
+                                    {selectedUser.employee.job_title && (
+                                        <p className="text-[11px] text-gray-600">Position: {selectedUser.employee.job_title}</p>
+                                    )}
+                                </div>
+                            ) : getEmploymentStatus(selectedUser) === 'not-linked' ? (
+                                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+                                    <p className="font-semibold text-amber-800">Not linked to an employee</p>
+                                    {eligibleUnlinkedEmployees.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setEditModalOpen(false);
+                                                openLinkEmployeeModal(selectedUser);
+                                            }}
+                                            className="mt-2 text-primary-700 font-semibold hover:underline"
+                                        >
+                                            Link Employee
+                                        </button>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+                                    <p className="font-medium text-gray-600">Employment Status: Not Applicable</p>
+                                </div>
+                            )}
+
                             {!selectedUser.roles?.some((r) => r.name === 'Super Administrator') && (
                                 <div className="flex items-center pt-1">
                                     <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-gray-700">
@@ -676,6 +813,58 @@ export default function Index({
                                     className="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold shadow-xs"
                                 >
                                     {editForm.processing ? 'Saving...' : 'Save Changes'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Link Employee Modal */}
+            {linkEmployeeModalOpen && selectedUser && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                    <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-xs" onClick={() => setLinkEmployeeModalOpen(false)} />
+                    <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl p-6 z-10 space-y-4">
+                        <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                            <h3 className="text-sm font-bold text-gray-900">Link @{selectedUser.username} to Employee</h3>
+                            <button onClick={() => setLinkEmployeeModalOpen(false)} className="text-gray-400 hover:text-gray-600">
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+                        <form onSubmit={handleLinkEmployeeSubmit} className="space-y-3.5 text-xs">
+                            <div>
+                                <label className="block font-semibold text-gray-700 mb-1">Employee <span className="text-red-500">*</span></label>
+                                <select
+                                    required
+                                    value={linkEmployeeForm.data.employee_id}
+                                    onChange={(e) => linkEmployeeForm.setData('employee_id', e.target.value)}
+                                    className="w-full py-2 px-3 rounded-xl border border-gray-300 text-xs focus:ring-2 focus:ring-primary-500"
+                                >
+                                    {eligibleUnlinkedEmployees.map((employee) => (
+                                        <option key={employee.id} value={employee.id}>
+                                            {employee.first_name} {employee.middle_name ? `${employee.middle_name} ` : ''}{employee.last_name}
+                                            {' - '}{employee.employee_number}{employee.job_title ? ` (${employee.job_title})` : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                                {linkEmployeeForm.errors.employee_id && (
+                                    <p className="text-red-600 text-[11px] mt-1">{linkEmployeeForm.errors.employee_id}</p>
+                                )}
+                            </div>
+                            <div className="flex items-center justify-end gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setLinkEmployeeModalOpen(false)}
+                                    className="px-4 py-2 rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={linkEmployeeForm.processing || eligibleUnlinkedEmployees.length === 0}
+                                    className="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold shadow-xs"
+                                >
+                                    {linkEmployeeForm.processing ? 'Linking...' : 'Link Employee'}
                                 </button>
                             </div>
                         </form>

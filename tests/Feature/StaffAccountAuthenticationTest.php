@@ -87,6 +87,45 @@ class StaffAccountAuthenticationTest extends TestCase
         $this->assertAuthenticatedAs($user);
     }
 
+    public function test_temporary_password_requires_first_login_change(): void
+    {
+        $user = User::factory()->create([
+            'username' => 'temporary_staff',
+            'password' => 'Password123!',
+            'is_active' => true,
+            'must_change_password' => true,
+        ]);
+        $user->assignRole('Teacher');
+
+        Employee::create([
+            'employee_number' => 'STAFF/' . date('Y') . '/9101',
+            'user_id' => $user->id,
+            'first_name' => 'Temporary',
+            'last_name' => 'Staff',
+            'phone_number' => '08012345678',
+            'residential_address' => 'School Address',
+            'employee_category_id' => EmployeeCategory::first()->id,
+            'job_title' => 'Teacher',
+            'employment_type' => 'Full-time',
+            'date_employed' => now()->toDateString(),
+            'employment_status' => 'Active',
+        ]);
+
+        $this->post(route('login.attempt'), [
+            'username' => 'temporary_staff',
+            'password' => 'Password123!',
+        ])->assertRedirect(route('password.change'));
+
+        $this->put(route('password.update'), [
+            'password' => 'NewSecurePassword123!',
+            'password_confirmation' => 'NewSecurePassword123!',
+        ])->assertRedirect(route('dashboard'));
+
+        $user->refresh();
+        $this->assertFalse($user->must_change_password);
+        $this->assertNotNull($user->password_changed_at);
+    }
+
     public function test_student_and_roleless_admission_applicant_accounts_remain_eligible_to_log_in(): void
     {
         $student = User::factory()->create([

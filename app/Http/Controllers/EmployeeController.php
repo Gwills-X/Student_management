@@ -148,6 +148,10 @@ class EmployeeController extends Controller
 
         // Unlinked users who can be connected to this employee
         $unlinkedUsers = User::whereDoesntHave('employee')
+            ->where(function ($query) {
+                $query->whereDoesntHave('roles')
+                    ->orWhereHas('roles', fn ($roleQuery) => $roleQuery->whereIn('name', User::STAFF_ROLES));
+            })
             ->select('id', 'name', 'username', 'email')
             ->get();
 
@@ -275,7 +279,18 @@ class EmployeeController extends Controller
             $doc->delete();
         }
 
-        $employee->delete();
+        DB::transaction(function () use ($employee) {
+            $lockedEmployee = Employee::whereKey($employee->id)->lockForUpdate()->firstOrFail();
+            if ($lockedEmployee->user_id) {
+                $user = User::whereKey($lockedEmployee->user_id)->lockForUpdate()->first();
+                if ($user) {
+                    $user->is_active = false;
+                    $user->save();
+                }
+            }
+
+            $lockedEmployee->delete();
+        });
 
         return redirect()->route('employees.index')
             ->with('success', "Employee record for {$name} was deleted successfully.");

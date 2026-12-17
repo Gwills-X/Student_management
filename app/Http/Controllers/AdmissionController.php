@@ -10,6 +10,7 @@ use App\Models\ClassLevel;
 use App\Models\EducationStage;
 use App\Models\User;
 use App\Services\AdmissionConverter;
+use App\Models\SchoolClass;
 use App\Services\AdmissionNumberGenerator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -71,6 +72,10 @@ class AdmissionController extends Controller
             'statuses' => AdmissionApplication::STATUSES,
             'sessions' => AcademicSession::orderByDesc('start_date')->get(['id', 'name']),
             'classLevels' => ClassLevel::with('stage')->where('is_active', true)->get(),
+            'classes' => SchoolClass::where('is_active', true)
+                ->with('classLevel:id,name,education_stage_id')
+                ->orderBy('name')
+                ->get(['id', 'name', 'academic_session_id', 'class_level_id', 'arm']),
         ]);
     }
 
@@ -145,6 +150,12 @@ class AdmissionController extends Controller
         return Inertia::render('Admissions/Show', [
             'application' => $application,
             'statuses' => AdmissionApplication::STATUSES,
+            'sessions' => AcademicSession::orderByDesc('start_date')->get(['id', 'name', 'is_current']),
+            'classes' => SchoolClass::where('academic_session_id', $application->academic_session_id)
+                ->where('is_active', true)
+                ->with('classLevel:id,name')
+                ->orderBy('name')
+                ->get(['id', 'name', 'academic_session_id', 'class_level_id', 'arm']),
         ]);
     }
 
@@ -225,16 +236,81 @@ class AdmissionController extends Controller
         return back()->with('success', "Application status changed to {$target}.");
     }
 
+    public function bulkConvert(Request $request): RedirectResponse
+    {
+        if (! $request->user()->hasPermissionTo('admissions.convert')) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'application_ids' => ['required', 'array', 'min:1'],
+            'application_ids.*' => ['integer', 'exists:admission_applications,id'],
+            'academic_session_id' => ['required', 'integer', 'exists:academic_sessions,id'],
+            'class_id' => ['required', 'integer', 'exists:classes,id'],
+        ]);
+
+        $successes = [];
+        $failures = [];
+
+        foreach ($validated['application_ids'] as $applicationId) {
+            $application = AdmissionApplication::with('applicant')->find($applicationId);
+            if (! $application) {
+                $failures[] = ['application_id' => $applicationId, 'error' => 'Application not found.'];
+                continue;
+            }
+
+            try {
+                $student = AdmissionConverter::convert($application, $request->user(), [
+                    'academic_session_id' => $validated['academic_session_id'],
+                    'class_id' => $validated['class_id'],
+                ]);
+                $successes[] = [
+                    'application_id' => $application->id,
+                    'application_number' => $application->application_number,
+                    'student_id' => $student->id,
+                    'admission_number' => $student->admission_number,
+                    'username' => $student->getAttribute('generated_username'),
+                    'temporary_password' => $student->getAttribute('temporary_password'),
+                ];
+            } catch (\Throwable $exception) {
+                $failures[] = [
+                    'application_id' => $application->id,
+                    'application_number' => $application->application_number,
+                    'error' => $exception instanceof RuntimeException
+                        ? $exception->getMessage()
+                        : 'The application could not be admitted.',
+                ];
+            }
+        }
+
+        $request->session()->flash('bulk_admission_report', [
+            'successes' => $successes,
+            'failures' => $failures,
+        ]);
+
+        return back()->with('success', count($successes) . ' applicant(s) admitted; ' . count($failures) . ' failed.');
+    }
+
     public function convert(AdmissionApplication $application): RedirectResponse
     {
         $this->authorize('convert', $application);
 
+        $validated = request()->validate([
+            'academic_session_id' => ['nullable', 'integer', 'exists:academic_sessions,id'],
+            'class_id' => ['nullable', 'integer', 'exists:classes,id'],
+        ]);
+
         try {
-            $student = AdmissionConverter::convert($application, auth()->user());
+            $student = AdmissionConverter::convert($application, auth()->user(), $validated);
         } catch (RuntimeException $exception) {
             return back()->withErrors(['conversion' => $exception->getMessage()]);
         }
 
-        return back()->with('success', "Applicant converted successfully. Student number: {$student->admission_number}");
+        $message = "Applicant converted successfully. Student number: {$student->admission_number}";
+        if ($student->getAttribute('temporary_password')) {
+            $message .= ". Username: {$student->getAttribute('generated_username')}. Temporary password: {$student->getAttribute('temporary_password')}";
+        }
+
+        return back()->with('success', $message);
     }
 }

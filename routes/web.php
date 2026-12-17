@@ -12,6 +12,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeAccountController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeDocumentController;
+use App\Http\Controllers\EmploymentApplicationController;
 use App\Http\Controllers\SchoolClassController;
 use App\Http\Controllers\StudentController;
 use App\Http\Controllers\StudentDocumentController;
@@ -49,6 +50,8 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/password/change', [LoginController::class, 'changePassword'])->name('password.change');
+    Route::put('/password/change', [LoginController::class, 'updatePassword'])->name('password.update');
 
     // ── Employee Management (Stage 2) ──────────────────────────────────────
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
@@ -67,6 +70,13 @@ Route::middleware('auth')->group(function () {
     Route::patch('/employees/{employee}/account/toggle-active', [EmployeeAccountController::class, 'toggleActive'])->name('employees.account.toggle-active');
     Route::post('/employees/{employee}/account/reset-password', [EmployeeAccountController::class, 'resetPassword'])->name('employees.account.reset-password');
 
+    // ── Employment Applications (Stage 2) ─────────────────────────────────
+    Route::get('/employment-applications', [EmploymentApplicationController::class, 'index'])->name('employment-applications.index');
+    Route::post('/employment-applications', [EmploymentApplicationController::class, 'store'])->name('employment-applications.store');
+    Route::post('/employment-applications/person', [EmploymentApplicationController::class, 'storePerson'])->name('employment-applications.person.store');
+    Route::patch('/employment-applications/{application}/status', [EmploymentApplicationController::class, 'updateStatus'])->name('employment-applications.status');
+    Route::post('/employment-applications/{application}/convert', [EmploymentApplicationController::class, 'convert'])->name('employment-applications.convert');
+
     // ── Employee Documents (Stage 2) ───────────────────────────────────────
     Route::post('/employees/{employee}/documents', [EmployeeDocumentController::class, 'store'])->name('employees.documents.store');
     Route::get('/employees/{employee}/documents/{document}/download', [EmployeeDocumentController::class, 'download'])->name('employees.documents.download');
@@ -75,11 +85,13 @@ Route::middleware('auth')->group(function () {
 
     // ── User Administration (Stage 2) ──────────────────────────────────────
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
+    Route::get('/users/{user}', [UserController::class, 'show'])->name('users.show');
     Route::post('/users', [UserController::class, 'store'])->name('users.store');
     Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
     Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
     Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
     Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
+    Route::post('/users/{user}/employee/link', [UserController::class, 'linkEmployee'])->name('users.employee.link');
 
     // ── Academic Sessions & Terms (Stage 3) ────────────────────────────────
     Route::get('/academic/sessions', [AcademicSessionController::class, 'index'])->name('academic.sessions.index');
@@ -133,6 +145,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/admissions/applications/{application}', [AdmissionController::class, 'show'])->name('admissions.show');
     Route::patch('/admissions/applications/{application}/status', [AdmissionController::class, 'changeStatus'])->name('admissions.status');
     Route::post('/admissions/applications/{application}/convert', [AdmissionController::class, 'convert'])->name('admissions.convert');
+    Route::post('/admissions/bulk-convert', [AdmissionController::class, 'bulkConvert'])->name('admissions.bulk-convert');
 
     Route::post('/admissions/applications/{application}/assessments', [AdmissionAssessmentController::class, 'store'])->name('admissions.assessments.store');
     Route::delete('/admissions/applications/{application}/assessments/{assessment}', [AdmissionAssessmentController::class, 'destroy'])->name('admissions.assessments.destroy');
@@ -190,6 +203,8 @@ Route::middleware(['auth', EnsureSuperAdmin::class])
             ->name('users.toggle-status');
         Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])
             ->name('users.reset-password');
+        Route::post('/users/{user}/employee/link', [UserController::class, 'linkEmployee'])
+            ->name('users.employee.link');
     });
 
 // ── Production Deployment & Maintenance Panel ─────────────────────

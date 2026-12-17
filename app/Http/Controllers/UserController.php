@@ -5,6 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use App\Models\Employee;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Spatie\Permission\Models\Role;
@@ -18,7 +21,7 @@ class UserController extends Controller
     {
         $this->authorize('viewAny', User::class);
 
-        $filters = $request->only(['search', 'role', 'is_active', 'linked_status']);
+        $filters = $request->only(['search', 'role', 'is_active', 'linked_status', 'tab']);
 
         $manageableUsers = User::query()
             ->when(
@@ -28,7 +31,13 @@ class UserController extends Controller
 
         $users = $manageableUsers
             ->clone()
-            ->with(['roles:id,name', 'employee:id,user_id,employee_number,first_name,last_name,job_title'])
+            ->with([
+                'roles:id,name',
+                'employee:id,user_id,employee_number,first_name,middle_name,last_name,job_title,department,employment_status',
+                'employmentApplications:id,applicant_user_id,application_number,status,position_applied_for,converted_employee_id',
+                'admissionApplications:id,applicant_user_id,application_number,status,converted_student_id',
+                'student:id,user_id,admission_number,status,academic_session_id,class_level_id',
+            ])
             ->when($filters['search'] ?? null, function ($query, $search) {
                 $query->where(function ($q) use ($search) {
                     $q->where('name', 'like', "%{$search}%")
@@ -49,6 +58,14 @@ class UserController extends Controller
                     $query->doesntHave('employee');
                 }
             })
+            ->when(($filters['tab'] ?? 'all') === 'employment_applicants', fn ($query) => $query->has('employmentApplications'))
+            ->when(($filters['tab'] ?? 'all') === 'employees', fn ($query) => $query->has('employee'))
+            ->when(($filters['tab'] ?? 'all') === 'admission_applicants', fn ($query) => $query->has('admissionApplications'))
+            ->when(($filters['tab'] ?? 'all') === 'students', fn ($query) => $query->has('student'))
+            ->when(($filters['tab'] ?? 'all') === 'no_login', fn ($query) => $query->where(function ($query) {
+                $query->where('has_login_credentials', false)
+                    ->orWhere('is_active', false);
+            }))
             ->latest('id')
             ->paginate(15)
             ->withQueryString();
@@ -60,6 +77,12 @@ class UserController extends Controller
         $creatableRoleNames = $currentUser->isSuperAdmin()
             ? User::INDEPENDENT_ACCOUNT_ROLES
             : ['Student', 'Applicant'];
+
+        $eligibleUnlinkedEmployees = Employee::query()
+            ->whereNull('user_id')
+            ->orderBy('last_name')
+            ->orderBy('first_name')
+            ->get(['id', 'employee_number', 'first_name', 'middle_name', 'last_name', 'job_title']);
 
         $stats = [
             'total' => $manageableUsers->clone()->count(),
@@ -76,6 +99,7 @@ class UserController extends Controller
             'creatableRoles' => $creatableRoleNames,
             'canDeleteUsers' => $request->user()->can('deleteAny', User::class),
             'stats' => $stats,
+            'eligibleUnlinkedEmployees' => $eligibleUnlinkedEmployees,
             'application_admin' => $request->routeIs('admin.users.index'),
         ]);
     }
@@ -175,6 +199,30 @@ class UserController extends Controller
         return back()->with('success', "User @{$user->username} updated successfully.");
     }
 
+    public function show(User $user): Response
+    {
+        $this->authorize('view', $user);
+
+        $user->load([
+            'roles:id,name',
+            'employee.category:id,name',
+            'employmentApplications.employee:id,employee_number,job_title,employment_status',
+            'admissionApplications.academicSession:id,name',
+            'admissionApplications.classLevel:id,name',
+            'admissionApplications.assessments',
+            'admissionApplications.student:id,admission_number,status',
+            'student.application:id,application_number',
+            'student.academicSession:id,name',
+            'student.classLevel:id,name',
+            'student.enrolments.schoolClass:id,name,arm',
+            'student.enrolments.session:id,name',
+        ]);
+
+        return Inertia::render('Users/Show', [
+            'person' => $user,
+        ]);
+    }
+
     public function destroy(User $user): RedirectResponse
     {
         $this->authorize('delete', $user);
@@ -210,13 +258,76 @@ class UserController extends Controller
     {
         $this->authorize('resetPassword', $user);
 
+        if ($user->isStaffAccount() && ! $user->employee()->exists()) {
+            return back()->with('error', 'This staff account cannot have a password reset until it is linked to an employee.');
+        }
+
         $validated = $request->validate([
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
         $user->password = $validated['password'];
+        $user->must_change_password = true;
+        $user->password_changed_at = null;
         $user->save();
 
         return back()->with('success', "Password for @{$user->username} was reset successfully.");
+    }
+
+    /**
+     * Link an existing staff account to an employee record.
+     */
+    public function linkEmployee(Request $request, User $user): RedirectResponse
+    {
+        $this->authorize('update', $user);
+
+        $validated = $request->validate([
+            'employee_id' => ['required', 'integer', 'exists:employees,id'],
+        ]);
+
+        $hasRoles = $user->roles()->exists();
+        $hasStaffRole = $user->hasAnyRole(User::STAFF_ROLES);
+        $hasIndependentRole = $user->hasAnyRole([
+            'Super Administrator',
+            'Administrator',
+            'Student',
+            'Applicant',
+        ]);
+
+        if (($hasRoles && ! $hasStaffRole) || $hasIndependentRole) {
+            return back()->withErrors([
+                'employee_id' => 'Administrator, student and applicant accounts cannot be linked to employee records.',
+            ]);
+        }
+
+        if ($user->employee()->exists()) {
+            return back()->withErrors([
+                'employee_id' => 'This user account is already linked to an employee.',
+            ]);
+        }
+
+        DB::transaction(function () use ($validated, $user) {
+            $employee = Employee::whereKey($validated['employee_id'])->lockForUpdate()->firstOrFail();
+            $lockedUser = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            $this->authorize('manageAccount', $employee);
+
+            if ($employee->user_id !== null) {
+                throw ValidationException::withMessages([
+                    'employee_id' => 'The selected employee already has a linked account.',
+                ]);
+            }
+
+            if ($lockedUser->employee()->exists()) {
+                throw ValidationException::withMessages([
+                    'employee_id' => 'The selected user account is already linked to another employee.',
+                ]);
+            }
+
+            $employee->user_id = $lockedUser->id;
+            $employee->save();
+        });
+
+        return back()->with('success', "Linked account @{$user->username} to the selected employee.");
     }
 }

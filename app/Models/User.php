@@ -55,6 +55,9 @@ class User extends Authenticatable
         'email',
         'password',
         'is_active',
+        'must_change_password',
+        'password_changed_at',
+        'has_login_credentials',
     ];
 
     /**
@@ -74,6 +77,9 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password'          => 'hashed',
             'is_active'         => 'boolean',
+            'must_change_password' => 'boolean',
+            'password_changed_at' => 'datetime',
+            'has_login_credentials' => 'boolean',
         ];
     }
 
@@ -88,6 +94,11 @@ class User extends Authenticatable
     public function admissionApplications(): HasMany
     {
         return $this->hasMany(AdmissionApplication::class, 'applicant_user_id');
+    }
+
+    public function employmentApplications(): HasMany
+    {
+        return $this->hasMany(EmploymentApplication::class, 'applicant_user_id');
     }
 
     public function student(): HasOne

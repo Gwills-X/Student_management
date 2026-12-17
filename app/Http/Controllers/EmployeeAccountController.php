@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
 
 class EmployeeAccountController extends Controller
@@ -35,6 +36,13 @@ class EmployeeAccountController extends Controller
         ]);
 
         DB::transaction(function () use ($validated, $employee, $request) {
+            $lockedEmployee = Employee::whereKey($employee->id)->lockForUpdate()->firstOrFail();
+            if ($lockedEmployee->user_id !== null) {
+                throw ValidationException::withMessages([
+                    'username' => 'This employee already has an associated user account.',
+                ]);
+            }
+
             $user = User::create([
                 'name' => $employee->full_name,
                 'username' => $validated['username'],
@@ -45,8 +53,8 @@ class EmployeeAccountController extends Controller
 
             $user->assignRole($validated['role']);
 
-            $employee->user_id = $user->id;
-            $employee->save();
+            $lockedEmployee->user_id = $user->id;
+            $lockedEmployee->save();
         });
 
         return back()->with('success', "Login account for {$employee->full_name} created successfully (@{$validated['username']}).");
@@ -69,19 +77,40 @@ class EmployeeAccountController extends Controller
 
         $userId = $validated['user_id'];
         $linkedUser = User::findOrFail($userId);
+        DB::transaction(function () use ($employee, $userId) {
+            $lockedEmployee = Employee::whereKey($employee->id)->lockForUpdate()->firstOrFail();
+            $linkedUser = User::whereKey($userId)->lockForUpdate()->firstOrFail();
 
-        // Student and applicant identities must never be converted into staff accounts.
-        if ($linkedUser->isSuperAdmin() || $linkedUser->isAdministrator() || $linkedUser->hasAnyRole(['Student', 'Applicant']) || $linkedUser->student()->exists() || $linkedUser->admissionApplications()->exists()) {
-            return back()->with('error', 'Administrator, student and applicant accounts cannot be linked to an employee record.');
-        }
+            if ($lockedEmployee->user_id !== null) {
+                throw ValidationException::withMessages([
+                    'user_id' => 'This employee already has a linked account.',
+                ]);
+            }
 
-        // Ensure user is not already linked to another employee
-        if (Employee::where('user_id', $userId)->exists()) {
-            return back()->with('error', 'The selected user account is already linked to another employee.');
-        }
+            $hasRoles = $linkedUser->roles()->exists();
+            $hasStaffRole = $linkedUser->hasAnyRole(User::STAFF_ROLES);
+            $hasIndependentRole = $linkedUser->hasAnyRole([
+                'Super Administrator',
+                'Administrator',
+                'Student',
+                'Applicant',
+            ]);
 
-        $employee->user_id = $userId;
-        $employee->save();
+            if (($hasRoles && ! $hasStaffRole) || $hasIndependentRole) {
+                throw ValidationException::withMessages([
+                    'user_id' => 'Administrator, student and applicant accounts cannot be linked to employee records.',
+                ]);
+            }
+
+            if (Employee::where('user_id', $userId)->exists()) {
+                throw ValidationException::withMessages([
+                    'user_id' => 'The selected user account is already linked to another employee.',
+                ]);
+            }
+
+            $lockedEmployee->user_id = $linkedUser->id;
+            $lockedEmployee->save();
+        });
 
         return back()->with('success', "Linked account @{$linkedUser->username} to employee {$employee->full_name}.");
     }
@@ -147,12 +176,17 @@ class EmployeeAccountController extends Controller
 
         $user = $employee->user;
         $this->authorize('resetPassword', $user);
+        if (! $user->employee()->exists() || ! $user->isStaffAccount()) {
+            return back()->with('error', 'Only a linked staff account can have its password reset from an employee profile.');
+        }
 
         $validated = $request->validate([
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
         $user->password = $validated['password'];
+        $user->must_change_password = true;
+        $user->password_changed_at = null;
         $user->save();
 
         return back()->with('success', "Password for @{$user->username} has been reset successfully.");

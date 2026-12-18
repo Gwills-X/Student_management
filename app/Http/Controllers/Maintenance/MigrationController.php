@@ -9,8 +9,9 @@ use Inertia\Inertia;
 
 class MigrationController extends Controller
 {
-    public function __construct(private MaintenanceService $service)
-    {
+    public function __construct(
+        private MaintenanceService $service
+    ) {
     }
 
     public function index()
@@ -22,9 +23,8 @@ class MigrationController extends Controller
     }
 
     /**
-     * GET /admin/maintenance/migrations/run
-     *
-     * Confirmation page only. No commands or database writes.
+     * Display the migration confirmation page.
+     * This method does not execute migrations.
      */
     public function confirm()
     {
@@ -36,7 +36,7 @@ class MigrationController extends Controller
                 'label' => 'Run pending database migrations',
                 'command' => 'php artisan migrate --force',
                 'danger' => true,
-                'impact' => 'Executes all pending migrations against the PRODUCTION database and may permanently change data. Rollback, refresh, fresh and wipe commands are permanently blocked from this panel. Back up the database before continuing.',
+                'impact' => 'Executes all pending migrations against the production database and may permanently change data. Back up the database before continuing.',
                 'payload' => [],
                 'endpoint' => route('maintenance.migrations.run'),
                 'back' => route('maintenance.migrations.index'),
@@ -47,9 +47,7 @@ class MigrationController extends Controller
     }
 
     /**
-     * POST /admin/maintenance/migrations/run
-     *
-     * Requires re-authentication and the maintenance lock.
+     * Execute pending migrations.
      */
     public function run(Request $request)
     {
@@ -60,14 +58,14 @@ class MigrationController extends Controller
         $result = $this->service->withLock(
             'migrations.run',
             null,
-            fn () => $this->service->runMigrations(),
+            fn () => $this->service->runMigrations()
         );
 
-        // IMPORTANT:
-        // Use "error", not "errors".
-        // Inertia reserves "errors" for Laravel's ViewErrorBag.
-        $flash = ($result['success'] ?? false) ? 'success' : 'error';
+        // Never use the reserved Laravel/Inertia "errors" session key.
+        if ($result['success']) {
+            return back()->with('success', $result['output']);
+        }
 
-        return back()->with($flash, $result['output'] ?? 'The migration operation did not return a result.');
+        return back()->with('error', $result['output']);
     }
 }

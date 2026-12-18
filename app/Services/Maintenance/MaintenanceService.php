@@ -13,31 +13,27 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Throwable;
 
-/**
- * Central service for the restricted maintenance panel.
- *
- * Guarantees:
- *  - Every Artisan command executed via runCommand() comes from a
- *    server-side allowlist (config/maintenance.php). Browser input can only
- *    reference allowlist KEYS.
- *  - A concurrency lock prevents overlapping mutating operations.
- *  - Output is sanitized (credentials / stack traces stripped) before it is
- *    returned to the UI or persisted to the audit log.
- *  - Failures are reported honestly — never a fake success.
- */
 class MaintenanceService
 {
     public const REAUTH_SESSION_KEY = 'maintenance.reauth_until';
 
     private ?CacheLock $operationLock = null;
 
-    /** Commands that must NEVER be runnable from this panel, even by accident. */
+    /**
+     * Commands that must NEVER be runnable from this panel.
+     */
     private const FORBIDDEN_COMMANDS = [
-        'migrate:fresh', 'migrate:refresh', 'migrate:reset', 'migrate:rollback',
-        'db:wipe', 'db:seed', 'down', 'app:down',
+        'migrate:fresh',
+        'migrate:refresh',
+        'migrate:reset',
+        'migrate:rollback',
+        'db:wipe',
+        'db:seed',
+        'down',
+        'app:down',
     ];
 
-    // ── Re-authentication (deployment password) ─────────────────────────────
+    // ── Re-authentication ────────────────────────────────────────────────
 
     public function verifyDeploymentPassword(?string $password): bool
     {
@@ -54,7 +50,9 @@ class MaintenanceService
     {
         session()->put(
             self::REAUTH_SESSION_KEY,
-            now()->addSeconds((int) config('maintenance.reauth_lifetime', 900))->timestamp,
+            now()->addSeconds(
+                (int) config('maintenance.reauth_lifetime', 900)
+            )->timestamp,
         );
     }
 
@@ -62,13 +60,10 @@ class MaintenanceService
     {
         $until = session(self::REAUTH_SESSION_KEY);
 
-        return is_numeric($until) && ((int) $until) >= now()->timestamp;
+        return is_numeric($until)
+            && ((int) $until) >= now()->timestamp;
     }
 
-    /**
-     * For mutating operations: require an unexpired re-auth grant.
-     * Returns an error string or null when authorized.
-     */
     public function reauthError(): ?string
     {
         return $this->reauthValid()
@@ -76,23 +71,17 @@ class MaintenanceService
             : 'Re-authentication required. Enter the deployment maintenance password again.';
     }
 
-    // ── Concurrency lock ────────────────────────────────────────────────────
+    // ── Concurrency lock ─────────────────────────────────────────────────
 
     private function lockKey(): string
     {
         return 'maintenance:operation-lock';
     }
 
-    /**
-     * Acquire the maintenance lock. Returns null on success or the seconds
-     * remaining before the current operation finishes.
-     *
-     * Uses Laravel's atomic cache lock, supported by the array test store and
-     * the file cache store used on InfinityFree.
-     */
     public function acquireLock(): ?int
     {
         $seconds = (int) config('maintenance.lock_timeout', 120);
+
         $lock = Cache::lock($this->lockKey(), $seconds);
 
         if (! $lock->get()) {
@@ -112,31 +101,32 @@ class MaintenanceService
 
         try {
             if (! $this->operationLock->release()) {
-                Log::warning('Maintenance operation lock was not released because it is no longer owned.');
+                Log::warning(
+                    'Maintenance operation lock was not released because it is no longer owned.'
+                );
             }
         } catch (Throwable $e) {
             Log::warning('Maintenance operation lock release failed.', [
                 'exception' => $e::class,
+                'message' => $this->sanitize($e->getMessage()),
             ]);
         } finally {
             $this->operationLock = null;
         }
     }
 
-    // ── Command execution ───────────────────────────────────────────────────
+    // ── Command execution ─────────────────────────────────────────────────
 
-    /**
-     * Run an allowlisted Artisan command.
-     *
-     * @param  string  $command  Full signature — MUST originate from a
-     *                           config/maintenance.php allowlist, never from
-     *                           user input.
-     * @return array{success: bool, output: string}
-     */
     public function runCommand(string $command, array $parameters = []): array
     {
-        if (in_array($command, self::FORBIDDEN_COMMANDS, true) || str_starts_with($command, 'migrate:rollback')) {
-            return ['success' => false, 'output' => 'This command is not permitted from the maintenance panel.'];
+        if (
+            in_array($command, self::FORBIDDEN_COMMANDS, true)
+            || str_starts_with($command, 'migrate:rollback')
+        ) {
+            return [
+                'success' => false,
+                'output' => 'This command is not permitted from the maintenance panel.',
+            ];
         }
 
         try {
@@ -148,7 +138,13 @@ class MaintenanceService
                 'output' => $this->sanitize($output),
             ];
         } catch (Throwable $e) {
-            Log::error('Maintenance command failed: '.$command, ['exception' => $e::class]);
+            // Log the exception message as well as its class.
+            // This makes the actual failure diagnosable.
+            Log::error('Maintenance command failed: '.$command, [
+                'exception' => $e::class,
+                'message' => $this->sanitize($e->getMessage()),
+            ]);
+
             $commandOutput = $this->sanitize(Artisan::output());
             $exceptionOutput = $this->sanitize($e->getMessage());
 
@@ -163,7 +159,7 @@ class MaintenanceService
     }
 
     /**
-     * Run a pending-migrations migration (migrate --force only).
+     * Run pending migrations using migrate --force only.
      */
     public function runMigrations(): array
     {
@@ -193,29 +189,38 @@ class MaintenanceService
             ];
         }
 
-        return $this->runCommand('migrate', ['--force' => true]);
+        return $this->runCommand('migrate', [
+            '--force' => true,
+        ]);
     }
 
-    /**
-     * Execute a seeder by allowlist slug. The class is resolved only from
-     * config/maintenance.php — never from browser input.
-     *
-     * @return array{success: bool, output: string, class?: string}
-     */
+    // ── Seeder execution ─────────────────────────────────────────────────
+
     public function runSeeder(string $slug): array
     {
         $registry = config('maintenance.seeders', []);
 
         if (! isset($registry[$slug])) {
-            return ['success' => false, 'output' => 'Unknown or unapproved seeder.'];
+            return [
+                'success' => false,
+                'output' => 'Unknown or unapproved seeder.',
+            ];
         }
 
         $class = $registry[$slug]['class'] ?? null;
 
-        if (! $class || ! class_exists($class) || ! is_subclass_of($class, \Illuminate\Database\Seeder::class)) {
+        if (
+            ! $class
+            || ! class_exists($class)
+            || ! is_subclass_of(
+                $class,
+                \Illuminate\Database\Seeder::class
+            )
+        ) {
             return [
                 'success' => false,
-                'output' => 'Seeder class: '.($class ?: '[missing]')."\nThe registered seeder class is invalid on this deployment.",
+                'output' => 'Seeder class: '.($class ?: '[missing]')
+                    ."\nThe registered seeder class is invalid on this deployment.",
                 'class' => $class,
             ];
         }
@@ -228,11 +233,16 @@ class MaintenanceService
 
             return [
                 'success' => $exitCode === 0,
-                'output' => 'Seeder class: '.$class."\n".$this->sanitize(Artisan::output()),
+                'output' => 'Seeder class: '.$class."\n"
+                    .$this->sanitize(Artisan::output()),
                 'class' => $class,
             ];
         } catch (Throwable $e) {
-            Log::error('Maintenance seeder failed: '.$slug, ['exception' => $e::class]);
+            Log::error('Maintenance seeder failed: '.$slug, [
+                'exception' => $e::class,
+                'message' => $this->sanitize($e->getMessage()),
+            ]);
+
             $commandOutput = $this->sanitize(Artisan::output());
             $exceptionOutput = $this->sanitize($e->getMessage());
 
@@ -240,14 +250,15 @@ class MaintenanceService
                 'success' => false,
                 'output' => trim(
                     ($commandOutput !== '' ? $commandOutput."\n\n" : '')
-                    .'Seeder class: '.$class."\nThe seeder did not complete: ".$exceptionOutput,
+                    .'Seeder class: '.$class
+                    ."\nThe seeder did not complete: ".$exceptionOutput
                 ),
                 'class' => $class,
             ];
         }
     }
 
-    // ── Diagnostics (read-only, safe) ────────────────────────────────────────
+    // ── Diagnostics ──────────────────────────────────────────────────────
 
     public function dashboardData(): array
     {
@@ -259,18 +270,27 @@ class MaintenanceService
             'environment' => app()->environment(),
             'debug_enabled' => (bool) config('app.debug'),
             'db_connected' => $migrationStatus['database_connected'],
-            'database_error' => $migrationStatus['database_error'] ?? $migrationStatus['error'],
+            'database_error' => $migrationStatus['database_error']
+                ?? $migrationStatus['error'],
             'migrations_table' => $migrationStatus['tracking_table_exists'],
             'storage_link' => $this->storageLinkStatus(),
-            'build_manifest' => file_exists(public_path('build/manifest.json')),
-            'env_present' => file_exists(base_path('.env')), // existence only — never read
+            'build_manifest' => file_exists(
+                public_path('build/manifest.json')
+            ),
+            'env_present' => file_exists(base_path('.env')),
             'app_key_set' => (bool) config('app.key'),
             'reauth_valid' => $this->reauthValid(),
             'writable_dirs' => $this->writableDirectories(),
             'seeders' => $this->seederRegistry(),
-            'cache_actions' => array_keys(config('maintenance.cache_clear', [])),
-            'rebuild_actions' => array_keys(config('maintenance.cache_rebuild', [])),
-            'optimization_actions' => array_keys(config('maintenance.optimization', [])),
+            'cache_actions' => array_keys(
+                config('maintenance.cache_clear', [])
+            ),
+            'rebuild_actions' => array_keys(
+                config('maintenance.cache_rebuild', [])
+            ),
+            'optimization_actions' => array_keys(
+                config('maintenance.optimization', [])
+            ),
             'recent_logs' => $this->recentLogs(),
         ];
     }
@@ -295,7 +315,8 @@ class MaintenanceService
             return $this->unavailableMigrationStatus(
                 $files,
                 true,
-                'Could not inspect the migration tracking table: '.$this->sanitize($e->getMessage()),
+                'Could not inspect the migration tracking table: '
+                    .$this->sanitize($e->getMessage()),
             );
         }
 
@@ -306,14 +327,16 @@ class MaintenanceService
                 return $this->unavailableMigrationStatus(
                     $files,
                     true,
-                    'Could not inspect existing database tables: '.$this->sanitize($e->getMessage()),
+                    'Could not inspect existing database tables: '
+                        .$this->sanitize($e->getMessage()),
                 );
             }
 
             $databaseIsEmpty = count($existingTables) === 0;
+
             $warning = $databaseIsEmpty
                 ? null
-                : 'The migrations table is missing, but this database already contains tables. Running all migration files could recreate existing tables; reconcile the migration history before proceeding.';
+                : 'The migrations table is missing, but this database already contains tables. Reconcile the migration history before proceeding.';
 
             return [
                 'available' => true,
@@ -328,12 +351,15 @@ class MaintenanceService
                 'executed_count' => 0,
                 'pending_count' => count($files),
                 'missing_file_count' => 0,
-                'migrations' => array_map(fn ($name) => [
-                    'name' => $name,
-                    'status' => 'pending',
-                    'batch' => null,
-                    'execution_info' => null,
-                ], $files),
+                'migrations' => array_map(
+                    fn ($name) => [
+                        'name' => $name,
+                        'status' => 'pending',
+                        'batch' => null,
+                        'execution_info' => null,
+                    ],
+                    $files
+                ),
             ];
         }
 
@@ -346,7 +372,8 @@ class MaintenanceService
             return $this->unavailableMigrationStatus(
                 $files,
                 true,
-                'Could not read migration history: '.$this->sanitize($e->getMessage()),
+                'Could not read migration history: '
+                    .$this->sanitize($e->getMessage()),
                 true,
             );
         }
@@ -357,11 +384,14 @@ class MaintenanceService
 
         foreach ($files as $name) {
             $record = $ranByName->get($name);
+
             $migrations[] = [
                 'name' => $name,
                 'status' => $record ? 'executed' : 'pending',
                 'batch' => $record?->batch,
-                'execution_info' => $record ? 'Batch '.$record->batch : null,
+                'execution_info' => $record
+                    ? 'Batch '.$record->batch
+                    : null,
             ];
         }
 
@@ -371,7 +401,9 @@ class MaintenanceService
                     'name' => $name,
                     'status' => 'missing_file',
                     'batch' => $record->batch,
-                    'execution_info' => 'Recorded in batch '.$record->batch.'; migration file is missing',
+                    'execution_info' => 'Recorded in batch '
+                        .$record->batch
+                        .'; migration file is missing',
                 ];
             }
         }
@@ -380,6 +412,7 @@ class MaintenanceService
             $migrations,
             fn ($migration) => $migration['status'] === 'pending',
         ));
+
         $missingFileCount = count(array_filter(
             $migrations,
             fn ($migration) => $migration['status'] === 'missing_file',
@@ -402,17 +435,16 @@ class MaintenanceService
         ];
     }
 
-    /**
-     * Read migration names from the deployed application files.
-     *
-     * @return list<string>
-     */
     private function migrationFiles(): array
     {
         $files = glob(database_path('migrations/*.php')) ?: [];
+
         sort($files, SORT_STRING);
 
-        return array_map(fn ($file) => basename($file, '.php'), $files);
+        return array_map(
+            fn ($file) => basename($file, '.php'),
+            $files
+        );
     }
 
     private function unavailableMigrationStatus(
@@ -434,12 +466,15 @@ class MaintenanceService
             'executed_count' => null,
             'pending_count' => null,
             'missing_file_count' => null,
-            'migrations' => array_map(fn ($name) => [
-                'name' => $name,
-                'status' => 'error',
-                'batch' => null,
-                'execution_info' => $message,
-            ], $files),
+            'migrations' => array_map(
+                fn ($name) => [
+                    'name' => $name,
+                    'status' => 'error',
+                    'batch' => null,
+                    'execution_info' => $message,
+                ],
+                $files
+            ),
         ];
     }
 
@@ -455,21 +490,21 @@ class MaintenanceService
         ];
 
         return collect($dirs)->mapWithKeys(fn ($dir) => [
-            $dir => is_dir(base_path($dir)) && is_writable(base_path($dir)),
+            $dir => is_dir(base_path($dir))
+                && is_writable(base_path($dir)),
         ])->all();
     }
 
-    /**
-     * @return array{exists: bool, is_link: bool, is_dir: bool, points_to: string|null, target_accessible: bool}
-     */
     public function storageLinkStatus(): array
     {
         $publicStorage = public_path('storage');
 
         $status = [
-            'exists' => file_exists($publicStorage) || is_link($publicStorage),
+            'exists' => file_exists($publicStorage)
+                || is_link($publicStorage),
             'is_link' => is_link($publicStorage),
-            'is_dir' => is_dir($publicStorage) && ! is_link($publicStorage),
+            'is_dir' => is_dir($publicStorage)
+                && ! is_link($publicStorage),
             'points_to' => null,
             'target_accessible' => false,
         ];
@@ -486,23 +521,32 @@ class MaintenanceService
 
     public function seederRegistry(): array
     {
-        return collect(config('maintenance.seeders', []))->map(fn ($entry, $slug) => [
-            'slug' => $slug,
-            'class' => $entry['class'],
-            'description' => $entry['description'] ?? '',
-            'dangerous' => (bool) ($entry['dangerous'] ?? false),
-            'class_valid' => class_exists($entry['class'])
-                && is_subclass_of($entry['class'], \Illuminate\Database\Seeder::class),
-        ])->values()->all();
+        return collect(config('maintenance.seeders', []))
+            ->map(fn ($entry, $slug) => [
+                'slug' => $slug,
+                'class' => $entry['class'],
+                'description' => $entry['description'] ?? '',
+                'dangerous' => (bool) ($entry['dangerous'] ?? false),
+                'class_valid' => class_exists($entry['class'])
+                    && is_subclass_of(
+                        $entry['class'],
+                        \Illuminate\Database\Seeder::class
+                    ),
+            ])
+            ->values()
+            ->all();
     }
 
     public function seederGroups(): array
     {
-        return collect(config('maintenance.seeder_groups', []))->map(fn ($group, $slug) => [
-            'slug' => $slug,
-            'description' => $group['description'] ?? '',
-            'seeders' => $group['seeders'] ?? [],
-        ])->values()->all();
+        return collect(config('maintenance.seeder_groups', []))
+            ->map(fn ($group, $slug) => [
+                'slug' => $slug,
+                'description' => $group['description'] ?? '',
+                'seeders' => $group['seeders'] ?? [],
+            ])
+            ->values()
+            ->all();
     }
 
     public function recentLogs(int $limit = 8): array
@@ -515,23 +559,39 @@ class MaintenanceService
             return MaintenanceLog::query()
                 ->latest()
                 ->limit($limit)
-                ->get(['id', 'username', 'action', 'target', 'success', 'created_at'])
+                ->get([
+                    'id',
+                    'username',
+                    'action',
+                    'target',
+                    'success',
+                    'created_at',
+                ])
                 ->toArray();
         } catch (Throwable $e) {
             Log::warning('Maintenance history could not be read.', [
                 'exception' => $e::class,
+                'message' => $this->sanitize($e->getMessage()),
             ]);
 
             return [];
         }
     }
 
-    // ── Audit logging ───────────────────────────────────────────────────────
+    // ── Audit logging ─────────────────────────────────────────────────────
 
-    public function record(string $action, bool $success, string $output, ?string $target = null): void
-    {
+    public function record(
+        string $action,
+        bool $success,
+        string $output,
+        ?string $target = null
+    ): void {
         $startedAt = now();
-        $entry = $this->startAuditRecord($action, $target, $startedAt);
+        $entry = $this->startAuditRecord(
+            $action,
+            $target,
+            $startedAt
+        );
 
         $this->completeAuditRecord(
             $entry,
@@ -544,42 +604,52 @@ class MaintenanceService
         );
     }
 
-    // ── Output sanitization ─────────────────────────────────────────────────
+    // ── Output sanitization ───────────────────────────────────────────────
 
-    /**
-     * Strip credentials, absolute server paths and reduce output length so
-     * nothing sensitive reaches the UI or the audit log.
-     */
     public function sanitize(?string $output): string
     {
         $output = (string) $output;
 
-        // Redact obvious secrets.
-        $output = preg_replace('/\b[A-Za-z0-9_\-]{40,}\b/', '[redacted]', $output);
+        $output = preg_replace(
+            '/\b[A-Za-z0-9_\-]{40,}\b/',
+            '[redacted]',
+            $output
+        );
+
         $output = preg_replace(
             '/(?<![A-Za-z0-9])(password|secret|api[_-]?key|token|authorization|credential)\b\s*([=:])\s*(?:"[^"]*"|\'[^\']*\'|\S+)/i',
             '$1$2[redacted]',
-            $output,
+            $output
         );
 
-        // Replace absolute filesystem paths with a generic marker.
         $basePath = base_path();
+
         if ($basePath) {
             $output = str_replace($basePath, '[app]', $output);
         }
 
-        $output = preg_replace('/(?:[A-Za-z]:\\\\|\/home\/|\/var\/www\/)\S+/i', '[path]', $output) ?? $output;
-        $output = preg_replace('/(?:^|\n)(?:Stack trace:|#\d+\s).*/s', '', $output) ?? $output;
+        $output = preg_replace(
+            '/(?:[A-Za-z]:\\\\|\/home\/|\/var\/www\/)\S+/i',
+            '[path]',
+            $output
+        ) ?? $output;
+
+        $output = preg_replace(
+            '/(?:^|\n)(?:Stack trace:|#\d+\s).*/s',
+            '',
+            $output
+        ) ?? $output;
 
         $output = trim($output);
 
-        // Keep Artisan's line breaks so the actual command output is readable.
-        $output = Str::limit($output, 6000, "\n[output truncated]");
-
-        return $output;
+        return Str::limit(
+            $output,
+            6000,
+            "\n[output truncated]"
+        );
     }
 
-    // ── Small helpers ───────────────────────────────────────────────────────
+    // ── Small helpers ─────────────────────────────────────────────────────
 
     public function dbConnected(): bool
     {
@@ -597,15 +667,11 @@ class MaintenanceService
         return Schema::hasTable('migrations');
     }
 
-    /**
-     * Wraps a mutating operation with lock acquisition / guaranteed release
-     * and audit logging, so controllers stay thin and locks never leak.
-     *
-     * @param  callable(): array{success: bool, output: string, ...}  $operation
-     * @return array{success: bool, output: string, locked_out?: int}
-     */
-    public function withLock(string $action, ?string $target, callable $operation): array
-    {
+    public function withLock(
+        string $action,
+        ?string $target,
+        callable $operation
+    ): array {
         $busy = $this->acquireLock();
 
         if ($busy !== null) {
@@ -617,13 +683,24 @@ class MaintenanceService
         }
 
         $startedAt = now();
-        $audit = $this->startAuditRecord($action, $target, $startedAt);
+        $audit = $this->startAuditRecord(
+            $action,
+            $target,
+            $startedAt
+        );
 
         try {
             $result = $operation();
         } catch (Throwable $e) {
-            Log::error('Maintenance operation threw: '.$action, ['exception' => $e::class]);
-            $result = ['success' => false, 'output' => 'The operation did not complete due to an unexpected server error.'];
+            Log::error('Maintenance operation threw: '.$action, [
+                'exception' => $e::class,
+                'message' => $this->sanitize($e->getMessage()),
+            ]);
+
+            $result = [
+                'success' => false,
+                'output' => 'The operation did not complete due to an unexpected server error.',
+            ];
         } finally {
             $this->releaseLock();
         }
@@ -641,14 +718,18 @@ class MaintenanceService
         return $result;
     }
 
-    private function startAuditRecord(string $action, ?string $target, $startedAt): ?MaintenanceLog
-    {
+    private function startAuditRecord(
+        string $action,
+        ?string $target,
+        $startedAt
+    ): ?MaintenanceLog {
         try {
             if (! Schema::hasTable('maintenance_logs')) {
                 return null;
             }
 
             $user = auth()->user();
+
             $attributes = [
                 'user_id' => $user?->id,
                 'username' => $user?->username,
@@ -665,10 +746,14 @@ class MaintenanceService
 
             return MaintenanceLog::create($attributes);
         } catch (Throwable $e) {
-            Log::error('Maintenance operation start could not be written to the audit table.', [
-                'action' => $action,
-                'exception' => $e::class,
-            ]);
+            Log::error(
+                'Maintenance operation start could not be written to the audit table.',
+                [
+                    'action' => $action,
+                    'exception' => $e::class,
+                    'message' => $this->sanitize($e->getMessage()),
+                ]
+            );
 
             return null;
         }
@@ -681,9 +766,10 @@ class MaintenanceService
         bool $success,
         string $output,
         $startedAt,
-        $completedAt,
+        $completedAt
     ): void {
         $result = $this->sanitize($output);
+
         $auditOutput = "Started at: {$startedAt->toIso8601String()}\n"
             ."Completed at: {$completedAt->toIso8601String()}\n"
             .'Result: '.($success ? 'success' : 'failure')."\n\n"
@@ -691,16 +777,20 @@ class MaintenanceService
 
         try {
             if (! $entry && ! Schema::hasTable('maintenance_logs')) {
-                Log::warning('Maintenance operation could not be persisted to the audit table.', [
-                    'action' => $action,
-                    'target' => $target,
-                    'success' => $success,
-                ]);
+                Log::warning(
+                    'Maintenance operation could not be persisted to the audit table.',
+                    [
+                        'action' => $action,
+                        'target' => $target,
+                        'success' => $success,
+                    ]
+                );
 
                 return;
             }
 
             $entry ??= new MaintenanceLog;
+
             $entry->user_id = auth()->id();
             $entry->username = auth()->user()?->username;
             $entry->action = $action;
@@ -721,12 +811,16 @@ class MaintenanceService
 
             $entry->save();
         } catch (Throwable $e) {
-            Log::error('Maintenance operation completion could not be written to the audit table.', [
-                'action' => $action,
-                'target' => $target,
-                'success' => $success,
-                'exception' => $e::class,
-            ]);
+            Log::error(
+                'Maintenance operation completion could not be written to the audit table.',
+                [
+                    'action' => $action,
+                    'target' => $target,
+                    'success' => $success,
+                    'exception' => $e::class,
+                    'message' => $this->sanitize($e->getMessage()),
+                ]
+            );
         }
     }
 }

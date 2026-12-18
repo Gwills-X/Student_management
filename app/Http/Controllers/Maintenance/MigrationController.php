@@ -16,14 +16,15 @@ class MigrationController extends Controller
     public function index()
     {
         return Inertia::render('Maintenance/Migrations', [
-            'status'       => $this->service->migrationStatus(),
+            'status' => $this->service->migrationStatus(),
             'reauth_valid' => $this->service->reauthValid(),
         ]);
     }
 
     /**
-     * GET /admin/maintenance/migrations/run — confirmation page only.
-     * Validates nothing here executes; no locks, no commands, no DB writes.
+     * GET /admin/maintenance/migrations/run
+     *
+     * Confirmation page only. No commands or database writes.
      */
     public function confirm()
     {
@@ -35,19 +36,20 @@ class MigrationController extends Controller
                 'label' => 'Run pending database migrations',
                 'command' => 'php artisan migrate --force',
                 'danger' => true,
-                'impact' => 'Executes all pending migrations against the PRODUCTION database and may permanently change data. Rollback/refresh/fresh/wipe commands are permanently blocked from this panel. Back up the database before continuing.',
+                'impact' => 'Executes all pending migrations against the PRODUCTION database and may permanently change data. Rollback, refresh, fresh and wipe commands are permanently blocked from this panel. Back up the database before continuing.',
                 'payload' => [],
                 'endpoint' => route('maintenance.migrations.run'),
                 'back' => route('maintenance.migrations.index'),
             ],
-            'status'       => $status,
+            'status' => $status,
             'reauth_valid' => $this->service->reauthValid(),
         ]);
     }
 
     /**
      * POST /admin/maintenance/migrations/run
-     * Requires re-authentication + lock. Migrate --force only.
+     *
+     * Requires re-authentication and the maintenance lock.
      */
     public function run(Request $request)
     {
@@ -61,8 +63,11 @@ class MigrationController extends Controller
             fn () => $this->service->runMigrations(),
         );
 
-        $flash = $result['success'] ? 'success' : 'errors';
+        // IMPORTANT:
+        // Use "error", not "errors".
+        // Inertia reserves "errors" for Laravel's ViewErrorBag.
+        $flash = ($result['success'] ?? false) ? 'success' : 'error';
 
-        return back()->with($flash, $result['output']);
+        return back()->with($flash, $result['output'] ?? 'The migration operation did not return a result.');
     }
 }

@@ -3,13 +3,12 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
-
 return new class extends Migration
 {
     /**
      * School tables whose records should be deleted.
      *
-     * The table structures remain untouched.
+     * Their table structures remain untouched.
      */
     private array $schoolTables = [
         // Student records
@@ -48,7 +47,7 @@ return new class extends Migration
     ];
 
     /**
-     * Your Super Administrator account.
+     * ID of the Super Administrator account to preserve.
      */
     private int $preserveUserId = 1;
 
@@ -57,7 +56,10 @@ return new class extends Migration
         /*
          * Explicit confirmation prevents accidental execution.
          */
-        if (getenv('SCHOOL_RESET_CONFIRM') !== 'YES_DELETE_ALL_SCHOOL_DATA') {
+        if (
+            getenv('SCHOOL_RESET_CONFIRM')
+            !== 'YES_DELETE_ALL_SCHOOL_DATA'
+        ) {
             throw new RuntimeException(
                 'Reset blocked. Set SCHOOL_RESET_CONFIRM=YES_DELETE_ALL_SCHOOL_DATA in your environment.'
             );
@@ -70,9 +72,13 @@ return new class extends Migration
         }
 
         /*
-         * Verify your account exists.
+         * Verify the Super Administrator account exists.
          */
-        if (!DB::table('users')->where('id', $this->preserveUserId)->exists()) {
+        if (
+            ! DB::table('users')
+                ->where('id', $this->preserveUserId)
+                ->exists()
+        ) {
             throw new RuntimeException(
                 'Super Administrator account ID 1 was not found.'
             );
@@ -86,7 +92,7 @@ return new class extends Migration
             ->where('guard_name', 'web')
             ->first();
 
-        if (!$role) {
+        if (! $role) {
             throw new RuntimeException(
                 'Super Administrator role was not found.'
             );
@@ -98,21 +104,21 @@ return new class extends Migration
             ->where('model_id', $this->preserveUserId)
             ->exists();
 
-        if (!$hasRole) {
+        if (! $hasRole) {
             throw new RuntimeException(
-                'Your account does not have the Super Administrator role.'
+                'The account selected for preservation does not have the Super Administrator role.'
             );
         }
 
         /*
-         * Verify all expected tables exist.
+         * Verify all expected tables exist before deleting anything.
          */
         $existingTables = collect(DB::select('SHOW TABLES'))
             ->map(fn ($row) => array_values((array) $row)[0])
             ->all();
 
         foreach ($this->schoolTables as $table) {
-            if (!in_array($table, $existingTables, true)) {
+            if (! in_array($table, $existingTables, true)) {
                 throw new RuntimeException(
                     "Required table {$table} does not exist."
                 );
@@ -120,8 +126,17 @@ return new class extends Migration
         }
 
         /*
+         * Verify maintenance_logs exists before using it.
+         */
+        if (! in_array('maintenance_logs', $existingTables, true)) {
+            throw new RuntimeException(
+                'Required table maintenance_logs does not exist.'
+            );
+        }
+
+        /*
          * Disable foreign-key checks temporarily.
-         * No table structures are modified.
+         * Table structures are never modified.
          */
         DB::statement('SET FOREIGN_KEY_CHECKS = 0');
 
@@ -130,45 +145,67 @@ return new class extends Migration
 
                 /*
                  * Delete school records only.
-                 * DELETE preserves every table structure.
                  */
                 foreach ($this->schoolTables as $table) {
                     DB::table($table)->delete();
                 }
 
                 /*
+                 * Preserve maintenance history but remove references
+                 * to user accounts that are about to be deleted.
+                 */
+                DB::table('maintenance_logs')
+                    ->where('user_id', '<>', $this->preserveUserId)
+                    ->update(['user_id' => null]);
+
+                /*
                  * Delete all other user accounts.
-                 * Preserve your account and its credentials.
                  */
                 DB::table('users')
                     ->where('id', '<>', $this->preserveUserId)
                     ->delete();
 
                 /*
-                 * Remove role assignments belonging to
-                 * deleted users and other model types.
+                 * Remove role assignments belonging to deleted users
+                 * and any other model types.
                  */
                 DB::table('model_has_roles')
                     ->where(function ($query) {
                         $query
-                            ->where('model_type', '<>', 'App\\Models\\User')
-                            ->orWhere('model_id', '<>', $this->preserveUserId);
+                            ->where(
+                                'model_type',
+                                '<>',
+                                'App\\Models\\User'
+                            )
+                            ->orWhere(
+                                'model_id',
+                                '<>',
+                                $this->preserveUserId
+                            );
                     })
                     ->delete();
 
                 /*
-                 * Preserve your direct permissions.
+                 * Preserve the Super Administrator's direct permissions.
                  */
                 DB::table('model_has_permissions')
                     ->where(function ($query) {
                         $query
-                            ->where('model_type', '<>', 'App\\Models\\User')
-                            ->orWhere('model_id', '<>', $this->preserveUserId);
+                            ->where(
+                                'model_type',
+                                '<>',
+                                'App\\Models\\User'
+                            )
+                            ->orWhere(
+                                'model_id',
+                                '<>',
+                                $this->preserveUserId
+                            );
                     })
                     ->delete();
 
                 /*
-                 * Verify the reset before committing.
+                 * Verify exactly one user remains.
                  */
                 if (DB::table('users')->count() !== 1) {
                     throw new RuntimeException(
@@ -176,12 +213,19 @@ return new class extends Migration
                     );
                 }
 
-                if (!DB::table('users')->where('id', $this->preserveUserId)->exists()) {
+                if (
+                    ! DB::table('users')
+                        ->where('id', $this->preserveUserId)
+                        ->exists()
+                ) {
                     throw new RuntimeException(
-                        'Your Super Administrator account is missing.'
+                        'The Super Administrator account is missing.'
                     );
                 }
 
+                /*
+                 * Verify school tables are empty.
+                 */
                 foreach ($this->schoolTables as $table) {
                     if (DB::table($table)->exists()) {
                         throw new RuntimeException(
@@ -191,15 +235,17 @@ return new class extends Migration
                 }
 
                 /*
-                 * Confirm your Super Administrator assignment remains.
+                 * Verify the Super Administrator role remains assigned.
                  */
-                if (!DB::table('model_has_roles')
-                    ->where('role_id', $role->id)
-                    ->where('model_type', 'App\\Models\\User')
-                    ->where('model_id', $this->preserveUserId)
-                    ->exists()) {
+                if (
+                    ! DB::table('model_has_roles')
+                        ->where('role_id', $role->id)
+                        ->where('model_type', 'App\\Models\\User')
+                        ->where('model_id', $this->preserveUserId)
+                        ->exists()
+                ) {
                     throw new RuntimeException(
-                        'Your Super Administrator role assignment was lost.'
+                        'The Super Administrator role assignment was lost.'
                     );
                 }
             });
